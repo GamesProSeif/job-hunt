@@ -23,6 +23,27 @@ describe("parseCvArgs", () => {
     expect(parseCvArgs(["create", "--name", "Acme", "-"])).toEqual({ kind: "create", name: "Acme" });
   });
 
+  it("parses create from the master profile, which takes no CV and no parent", () => {
+    expect(parseCvArgs(["create", "--from-profile", "--name", "Acme", "--target-role", "AI Engineer"])).toEqual({
+      kind: "create",
+      name: "Acme",
+      fromProfile: true,
+      targetRole: "AI Engineer",
+    });
+    expect(parseCvArgs(["create", "--from-profile", "--name", "Acme", "--parent", "1"])).toMatchObject({ kind: "usage-error" });
+    expect(parseCvArgs(["create", "--from-profile", "--name", "Acme", "--file", "cv.json"])).toMatchObject({ kind: "usage-error" });
+  });
+
+  it("parses profile show and set", () => {
+    expect(parseCvArgs(["profile", "show"])).toEqual({ kind: "profile-show" });
+    expect(parseCvArgs(["profile", "show", "--out", "profile.json"])).toEqual({ kind: "profile-show", out: "profile.json" });
+    expect(parseCvArgs(["profile", "set"])).toEqual({ kind: "profile-set" });
+    expect(parseCvArgs(["profile", "set", "-"])).toEqual({ kind: "profile-set" });
+    expect(parseCvArgs(["profile", "set", "--file", "profile.json"])).toEqual({ kind: "profile-set", file: "profile.json" });
+    expect(parseCvArgs(["profile"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("show") });
+    expect(parseCvArgs(["profile", "delete"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("delete") });
+  });
+
   it("parses ats with an optional job description from a file or stdin", () => {
     expect(parseCvArgs(["ats", "2"])).toEqual({ kind: "ats", id: 2 });
     expect(parseCvArgs(["ats", "2", "--job", "jd.txt"])).toEqual({ kind: "ats", id: 2, job: { file: "jd.txt" } });

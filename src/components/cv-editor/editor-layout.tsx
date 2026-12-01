@@ -86,14 +86,16 @@ type PreviewPaneProps = {
   /** "CV", "Cover letter" */
   documentName: string;
   /** What to do when the document runs past one page. */
-  overflowAdvice: string;
+  overflowAdvice?: string;
+  /** No page limit (the master profile): show no page count or overflow warning, however long it gets. */
+  noPageLimit?: boolean;
   markup: string;
   css?: string;
   fontCss: string;
 };
 
-/** The live preview with its estimated page count, warning when the document runs past one page. */
-export function PreviewPane({ documentName, overflowAdvice, markup, css, fontCss }: PreviewPaneProps) {
+/** The live preview with its estimated page count, warning when the document runs past one page (unless `noPageLimit`). */
+export function PreviewPane({ documentName, overflowAdvice, noPageLimit, markup, css, fontCss }: PreviewPaneProps) {
   const [pages, setPages] = useState<number | null>(null);
   return (
     <>
@@ -113,7 +115,7 @@ export function PreviewPane({ documentName, overflowAdvice, markup, css, fontCss
           <AlertDescription>{overflowAdvice}</AlertDescription>
         </Alert>
       )}
-      <LivePreview markup={markup} css={css} title={`${documentName} preview`} fontCss={fontCss} onPageCount={setPages} />
+      <LivePreview markup={markup} css={css} title={`${documentName} preview`} fontCss={fontCss} onPageCount={noPageLimit ? undefined : setPages} />
     </>
   );
 }

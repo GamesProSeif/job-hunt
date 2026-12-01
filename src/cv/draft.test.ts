@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cvToDraft, checkDraft, describePath, draftToCvInput, issuesAt, moveItem, newSection, type CvDraft } from "./draft";
+import { cvToDraft, checkDraft, describePath, draftToCvInput, emptyDraft, issuesAt, moveItem, newSection, type CvDraft } from "./draft";
 import { parseCv, type Cv } from "./schema";
 import { sampleCv } from "@/cv/test-fixtures";
 
@@ -117,6 +117,52 @@ describe("describing where a problem is", () => {
     expect(describePath(draft, "sections.3.entries.1.name")).toBe("Projects › project 2 › name");
     expect(describePath(draft, "sections.4.groups.0.items")).toBe("Skills › group 1 › items");
     expect(describePath(draft, "")).toBe("CV");
+  });
+});
+
+describe("list and languages sections in a draft", () => {
+  const withExtras = parsed({
+    ...sampleCv,
+    sections: [
+      {
+        kind: "list",
+        heading: "Certifications",
+        entries: [
+          { title: "AWS Certified Developer", subtitle: "Amazon Web Services", start: { year: 2024, month: 3 }, bullets: [] },
+          { title: "Volunteer mentor", start: { year: 2023 }, end: "present", bullets: ["Mentor two students a term"] },
+        ],
+      },
+      { kind: "languages", heading: "Languages", entries: [{ language: "English", proficiency: "Native" }, { language: "Arabic" }] },
+    ],
+  });
+
+  it("round-trip unchanged, with blank subtitles and proficiencies left out", () => {
+    const draft = cvToDraft(withExtras);
+    expect(draft.sections[1]).toEqual({
+      kind: "languages",
+      heading: "Languages",
+      entries: [{ language: "English", proficiency: "Native" }, { language: "Arabic", proficiency: "" }],
+    });
+    expect(parsed(draftToCvInput(draft))).toEqual(withExtras);
+  });
+
+  it("name their items when describing a problem", () => {
+    const draft = cvToDraft(withExtras);
+    expect(describePath(draft, "sections.0.entries.1.title")).toBe("Certifications › entry 2 › title");
+    expect(describePath(draft, "sections.1.entries.0.language")).toBe("Languages › language 1 › language");
+  });
+
+  it("start a list with no heading, since only the user knows what it lists", () => {
+    expect(newSection("list")).toEqual({ kind: "list", heading: "", entries: [] });
+    expect(newSection("languages")).toEqual({ kind: "languages", heading: "Languages", entries: [] });
+  });
+});
+
+describe("an empty draft", () => {
+  it("has a blank header and no sections, and needs a name, title and email", () => {
+    const check = checkDraft(emptyDraft());
+    expect(check.cv.sections).toEqual([]);
+    expect(check.issues.map((i) => i.path)).toEqual(["header.name", "header.title", "header.email"]);
   });
 });
 

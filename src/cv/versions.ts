@@ -10,7 +10,10 @@ export type NewCvVersion = {
   name: string;
   cv: CvInput;
   targetRole?: string | null;
+  /** The version this one was made from; never set together with `fromMasterProfile`. */
   parentId?: number | null;
+  /** Made from the master profile (see `createCvVersionFromMasterProfile`) rather than from another version. */
+  fromMasterProfile?: boolean;
 };
 
 /** A CV failed schema validation; `issues` names each offending field path and why. */
@@ -24,14 +27,31 @@ export class CvValidationError extends Error {
   }
 }
 
+/** A version was asked to record both a parent version and the master profile as its source; it has one or the other. */
+export class ConflictingCvVersionSourceError extends Error {
+  constructor() {
+    super("A CV version is made from the master profile or from another version, not both");
+    this.name = "ConflictingCvVersionSourceError";
+  }
+}
+
 /** Store a new CV version. The CV is validated first; throws a `CvValidationError` listing each invalid field. */
 export function createCvVersion(db: Db, input: NewCvVersion): CvVersion {
+  if (input.fromMasterProfile && input.parentId != null) {
+    throw new ConflictingCvVersionSourceError();
+  }
   const parsed = parseCv(input.cv);
   if (!parsed.success) throw new CvValidationError(parsed.issues);
   const { cv } = parsed;
   return db
     .insert(cvVersions)
-    .values({ name: input.name, cv, targetRole: input.targetRole ?? null, parentId: input.parentId ?? null })
+    .values({
+      name: input.name,
+      cv,
+      targetRole: input.targetRole ?? null,
+      parentId: input.parentId ?? null,
+      fromMasterProfile: input.fromMasterProfile ?? false,
+    })
     .returning()
     .get();
 }
@@ -63,6 +83,7 @@ export function listCvVersions(db: Db): CvVersionSummary[] {
       name: cvVersions.name,
       targetRole: cvVersions.targetRole,
       parentId: cvVersions.parentId,
+      fromMasterProfile: cvVersions.fromMasterProfile,
       createdAt: cvVersions.createdAt,
     })
     .from(cvVersions)

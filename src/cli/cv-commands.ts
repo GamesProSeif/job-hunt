@@ -13,7 +13,8 @@ import {
   type CvVersionSummary,
 } from "@/cv/versions";
 import type { CvInput } from "@/cv/schema";
-import { CvVersionNotFoundError } from "@/cv/manage-versions";
+import { CvVersionNotFoundError, cvVersionParent } from "@/cv/manage-versions";
+import { createCvVersionFromMasterProfile, NoMasterProfileError, requireMasterProfile, setMasterProfile } from "@/cv/master-profile";
 import {
   ApplicationNotFoundError,
   ApplicationValidationError,
@@ -57,7 +58,6 @@ import {
   checkTailoredDraft,
   compareAts,
   getTailoringContext,
-  NoCvVersionToTailorError,
   NoJobDescriptionError,
   saveTailoredVersion,
 } from "@/tailoring/tailoring";
@@ -90,7 +90,12 @@ export const CV_RECORD_EXAMPLE = `{
     { "kind": "projects", "entries": [
       { "name": "RAG assistant", "url": "github.com/me/rag", "bullets": ["Answers questions over 10k documents"] } ] },
     { "kind": "skills", "groups": [
-      { "label": "Languages", "items": ["Python", "TypeScript", "SQL"] } ] }
+      { "label": "Languages", "items": ["Python", "TypeScript", "SQL"] } ] },
+    { "kind": "list", "heading": "Certifications", "entries": [
+      { "title": "AWS Certified Developer", "subtitle": "Amazon Web Services",
+        "start": { "year": 2024, "month": 3 }, "bullets": [] } ] },
+    { "kind": "languages", "entries": [
+      { "language": "English", "proficiency": "Native" }, { "language": "Arabic" } ] }
   ]
 }`;
 
@@ -111,18 +116,35 @@ Usage: yarn -s cv <command> [options]
   (-s keeps yarn's own banner out of stdout, so JSON output stays parseable)
 
 A CV version is one complete CV record: a header plus sections (summary,
-experience, education, projects, skills), stored as a whole and rendered to a
-Harvard-style PDF in section order. \`create\` takes that record as JSON.
+experience, education, projects, skills, list, languages), stored as a whole
+and rendered to a Harvard-style PDF in section order. \`create\` takes that
+record as JSON.
+
+The master profile is the person's complete record in the same shape, with
+no page limit: one per install, edited in place, never sent. Every tailored
+CV version is cut down from it.
 
 Commands:
   create --name <name> [--parent <id>] [--target-role <role>] [--file <file>]
+  create --name <name> --from-profile [--target-role <role>]
       Store a new CV version from a full CV record on stdin (or in <file>).
       Existing versions are never changed. Prints the new version as JSON.
-      --parent       the version this one was derived from
-      --target-role  the role this version is tailored for
+      --parent        the version this one was derived from
+      --from-profile  copy the master profile instead of reading a record,
+                      to cut it down; recorded as made from the master profile
+      --target-role   the role this version is tailored for
+
+  profile show [--out <file>]
+      Print the master profile's record as JSON, in the same shape
+      \`profile set\` takes.
+
+  profile set [--file <file>]
+      Store the master profile from a full CV record on stdin (or in
+      <file>), replacing the one there is. Validated like a version.
 
   list [--json]
-      List CV versions: id, name, target role, parent version, created date.
+      List CV versions: id, name, target role, parent (a version id, or
+      "Master profile"), created date.
 
   export <id> [--out <file>]
       Print the version's CV record as JSON, in the same shape \`create\` takes.
@@ -217,25 +239,32 @@ Commands:
 
   tailor show <application id> [--from <id>]
       Start tailoring a CV for an application: print its job description,
-      the source CV version's record and the latest AI ATS check, as
+      the master profile (where every fact comes from), the comparison
+      version and the latest AI ATS check, as
       { application: { id, company, position, postingUrl, jobDescription },
-        source: { id, name, targetRole, parentId, cv, createdAt },
-        aiAts }. The source is --from, else the application's CV version,
-      else the newest version.
+        masterProfile: <CV record>,
+        compareWith: { id, name, targetRole, parentId, fromMasterProfile,
+                       cv, createdAt } or null,
+        aiAts }. The comparison version is --from, else the application's
+      CV version, else the newest version; null when there is none. Fails
+      when there is no master profile.
 
   tailor check <application id> [--from <id>] [--file <file>]
       Run the rule-based ATS check on a draft CV record from stdin (or
-      <file>) and on the source, against the job description, without
-      saving anything. Prints { before, after, gained, lost }: before and
-      after are { versionId, passed, pageCount, structure, keywords }
-      (versionId is null for the draft), gained and lost the keywords the
-      draft matches that the source did not, and the reverse.
+      <file>) and on the comparison version, against the job description,
+      without saving anything. Prints { before, after, gained, lost }:
+      before and after are { versionId, passed, pageCount, structure,
+      keywords } (versionId is null for the draft), gained and lost the
+      keywords the draft matches that the comparison version did not, and
+      the reverse. With no comparison version it prints
+      { before: null, after }.
 
   tailor save <application id> [--from <id>] [--name <name>]
               [--target-role <role>] [--file <file>]
-      Store the tailored CV record from stdin (or <file>) as a new version
-      of the source and link it to the application, in one step. --name
-      defaults to "<source name> - <company>", --target-role to the
+      Store the tailored CV record from stdin (or <file>) as a new version,
+      recorded as made from the master profile (--from only picks the
+      comparison version), and link it to the application, in one step.
+      --name defaults to "<company> - <position>", --target-role to the
       position. Notes on stderr when it replaces the application's CV
       version (which stays locked, unless the application is a draft:
       a draft locks only the version it uses when it is submitted). Prints { version, application, ats } where ats is the
@@ -273,6 +302,11 @@ The CV record:
     education      end, bullets (optional)
     projects     entries: name (required); url, bullets (optional)
     skills       groups: label, items (at least one)
+    list         heading (required: "Certifications", "Awards", ...);
+                 entries: title (required); subtitle, start, end, bullets
+                 (optional). A single date is just start.
+    languages    entries: language (required); proficiency (optional, e.g.
+                 "Native", "Fluent", "B2")
   dates      { "year": 2024 } or { "year": 2024, "month": 9 }; "end" may also
              be "present"
   All text fields must be non-empty. To start from an existing version, run
@@ -288,7 +322,7 @@ yarn -s cv cover-letter pdf <id>
 
 Tailoring a CV for application <id> follows the project skill in
 .claude/skills/tailor-cv/SKILL.md: \`tailor show <id>\`, find what the
-source CV lacks and ask every question once, before drafting; write the
+master profile lacks and ask every question once, before drafting; write the
 tailored record (truthful, one page), iterate with \`tailor check <id>\`,
 then \`tailor save <id>\` and \`tailor ai-ats <id>\`.
 
@@ -310,6 +344,13 @@ exit code 1; nothing is saved. Usage mistakes exit with code 2.
 /** A failure to report to the user as-is, with exit code 1. */
 class CliError extends Error {}
 
+/** The parent column: a version id, "Master profile", or "-". */
+function parentLabel(version: CvVersionSummary): string {
+  const parent = cvVersionParent(version, new Map());
+  if (!parent) return "-";
+  return parent.kind === "master-profile" ? parent.name : String(parent.id);
+}
+
 function formatTable(versions: CvVersionSummary[]): string {
   const rows = [
     ["ID", "NAME", "TARGET ROLE", "PARENT", "CREATED"],
@@ -317,7 +358,7 @@ function formatTable(versions: CvVersionSummary[]): string {
       String(v.id),
       v.name,
       v.targetRole ?? "-",
-      v.parentId === null ? "-" : String(v.parentId),
+      parentLabel(v),
       v.createdAt.toISOString().slice(0, 16).replace("T", " "),
     ]),
   ];
@@ -390,6 +431,11 @@ function summarise<T extends Application>({ jobDescription, ...summary }: T): Om
   return summary;
 }
 
+/** A version without its CV, as `create` and `tailor save` print it. */
+function summariseVersion({ id, name, targetRole, parentId, fromMasterProfile, createdAt }: CvVersion) {
+  return { id, name, targetRole, parentId, fromMasterProfile, createdAt };
+}
+
 function json(value: unknown): string {
   return JSON.stringify(value, null, 2) + "\n";
 }
@@ -426,15 +472,36 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       return 0;
     }
     case "create": {
-      const cv = await readJson(command.file, io, "CV");
-      if (command.parentId !== undefined) requireVersion(io.db, command.parentId);
-      const { id, name, targetRole, parentId, createdAt } = createCvVersion(io.db, {
-        name: command.name,
-        cv: cv as CvInput, // unchecked JSON: createCvVersion validates it
-        targetRole: command.targetRole,
-        parentId: command.parentId,
-      });
-      io.stdout(json({ id, name, targetRole, parentId, createdAt }));
+      let version: CvVersion;
+      if (command.fromProfile) {
+        version = createCvVersionFromMasterProfile(io.db, { name: command.name, targetRole: command.targetRole });
+      } else {
+        const cv = await readJson(command.file, io, "CV");
+        if (command.parentId !== undefined) requireVersion(io.db, command.parentId);
+        version = createCvVersion(io.db, {
+          name: command.name,
+          cv: cv as CvInput, // unchecked JSON: createCvVersion validates it
+          targetRole: command.targetRole,
+          parentId: command.parentId,
+        });
+      }
+      io.stdout(json(summariseVersion(version)));
+      return 0;
+    }
+    case "profile-show": {
+      const profile = json(requireMasterProfile(io.db));
+      if (command.out === undefined) {
+        io.stdout(profile);
+      } else {
+        await writeOutput(command.out, profile);
+        io.stderr(`Wrote the master profile to ${command.out}\n`);
+      }
+      return 0;
+    }
+    case "profile-set": {
+      const cv = await readJson(command.file, io, "master profile");
+      setMasterProfile(io.db, cv as CvInput); // unchecked JSON: setMasterProfile validates it
+      io.stderr("Saved the master profile.\n");
       return 0;
     }
     case "pdf": {
@@ -541,10 +608,10 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       return 0;
     }
     case "tailor-show": {
-      const { application, source } = getTailoringContext(io.db, command.applicationId, command.fromId);
+      const { application, masterProfile, compareWith } = getTailoringContext(io.db, command.applicationId, command.fromId);
       const { id, company, position, postingUrl, jobDescription } = application;
       const aiAts = getLatestAiAtsCheck(io.db, id) ?? null;
-      io.stdout(json({ application: { id, company, position, postingUrl, jobDescription }, source, aiAts }));
+      io.stdout(json({ application: { id, company, position, postingUrl, jobDescription }, masterProfile, compareWith, aiAts }));
       return 0;
     }
     case "tailor-check": {
@@ -561,13 +628,12 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       // unchecked JSON: saveTailoredVersion validates it
       const version = saveTailoredVersion(io.db, context, { cv: cv as CvInput, name: command.name, targetRole: command.targetRole });
       const ats = await compareAts(context, { cv: version.cv, versionId: version.id });
-      const { id, name, targetRole, parentId, createdAt } = version;
       const { company, position } = context.application;
-      io.stdout(json({ version: { id, name, targetRole, parentId, createdAt }, application: { id: command.applicationId, company, position }, ats }));
+      io.stdout(json({ version: summariseVersion(version), application: { id: command.applicationId, company, position }, ats }));
       const replaced = context.application.cvVersion;
       if (replaced) {
         const locked = context.application.draft ? "" : ` Version ${replaced.id} stays locked.`;
-        io.stderr(`Note: application ${command.applicationId} used CV version ${replaced.id} (${replaced.name}); it now uses ${id}.${locked}\n`);
+        io.stderr(`Note: application ${command.applicationId} used CV version ${replaced.id} (${replaced.name}); it now uses ${version.id}.${locked}\n`);
       }
       warnPastOnePage(io, ats.after.pageCount);
       return 0;
@@ -619,8 +685,8 @@ export async function runCvCommand(command: ParsedCvArgs, io: CvCliIo): Promise<
       io.stderr(`${error.message}\n`);
       return 1;
     }
-    if (error instanceof NoCvVersionToTailorError) {
-      io.stderr(`${error.message}. Store one first with \`yarn cv create\`.\n`);
+    if (error instanceof NoMasterProfileError) {
+      io.stderr(`${error.message}. Fill it in at /profile in the app, or store it with \`yarn cv profile set\`.\n`);
       return 1;
     }
     if (error instanceof NoCvVersionToCheckError) {

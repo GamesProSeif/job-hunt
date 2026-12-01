@@ -4,13 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
-import { BarChart3Icon, BriefcaseIcon, FileTextIcon, MenuIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, SunriseIcon, XIcon } from "lucide-react";
+import { BarChart3Icon, BriefcaseIcon, FileTextIcon, MenuIcon, UserRoundIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, SunriseIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Today", icon: SunriseIcon },
   { href: "/applications", label: "Applications", icon: BriefcaseIcon },
   { href: "/leads", label: "Leads", icon: SearchIcon },
+  { href: "/profile", label: "Master profile", icon: UserRoundIcon },
   { href: "/cv", label: "CV versions", icon: FileTextIcon },
   { href: "/dashboard", label: "Stats", icon: BarChart3Icon },
 ] as const;

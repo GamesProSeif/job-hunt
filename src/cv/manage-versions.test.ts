@@ -50,7 +50,7 @@ describe("the versions overview", () => {
       ["Sample CV (copy)", null, "Sample CV"],
       ["Sample CV", null, null],
     ]);
-    expect(overview[0].parent?.id).toBe(copy.id);
+    expect(overview[0].parent).toEqual({ kind: "version", id: copy.id, name: "Sample CV (copy)" });
     expect(overview.every((v) => v.createdAt instanceof Date && v.inUse === false)).toBe(true);
   });
 });

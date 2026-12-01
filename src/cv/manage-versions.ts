@@ -36,9 +36,19 @@ export function duplicateCvVersion(db: Db, id: number): CvVersion {
   });
 }
 
+/** What a version was made from: another version, or the master profile. */
+export type CvVersionParent = { kind: "version"; id: number; name: string } | { kind: "master-profile"; name: "Master profile" };
+
+/** What a version was made from, named from `names` (version id → name); null when it was made from neither. */
+export function cvVersionParent(version: Pick<CvVersionSummary, "parentId" | "fromMasterProfile">, names: Map<number, string>): CvVersionParent | null {
+  if (version.fromMasterProfile) return { kind: "master-profile", name: "Master profile" };
+  if (version.parentId === null) return null;
+  return { kind: "version", id: version.parentId, name: names.get(version.parentId) ?? `#${version.parentId}` };
+}
+
 /** A row of the versions page. */
 export type CvVersionOverviewItem = CvVersionSummary & {
-  parent: { id: number; name: string } | null;
+  parent: CvVersionParent | null;
   /** Used by an application, so it can no longer be edited in place. */
   inUse: boolean;
 };
@@ -49,7 +59,7 @@ export function cvVersionOverview(db: Db): CvVersionOverviewItem[] {
   const names = new Map(versions.map((v) => [v.id, v.name]));
   return versions.reverse().map((version) => ({
     ...version,
-    parent: version.parentId === null ? null : { id: version.parentId, name: names.get(version.parentId) ?? `#${version.parentId}` },
+    parent: cvVersionParent(version, names),
     inUse: isCvVersionInUse(db, version.id),
   }));
 }

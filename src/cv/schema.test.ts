@@ -67,3 +67,41 @@ describe("parseCv", () => {
     }
   });
 });
+
+describe("list and languages sections", () => {
+  const withSections = (...sections: unknown[]) => ({ ...minimalCv, sections });
+  const certifications = {
+    kind: "list",
+    heading: "Certifications",
+    entries: [
+      { title: "AWS Certified Developer", subtitle: "Amazon Web Services", start: { year: 2024, month: 3 }, bullets: [] },
+      { title: "Volunteer mentor", start: { year: 2023 }, end: "present", bullets: ["Mentor two students a term"] },
+    ],
+  };
+  const languages = {
+    kind: "languages",
+    entries: [{ language: "English", proficiency: "Native" }, { language: "Arabic" }],
+  };
+
+  it("accepts a list section with a single date and a range to present, and a languages section with and without proficiencies", () => {
+    const result = parseCv(withSections(certifications, languages));
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.cv.sections[1]).toEqual({ ...languages, heading: "Languages" });
+    }
+  });
+
+  it("rejects a list entry with no title, a list with an empty heading and a language with no name, by dotted path", () => {
+    const result = parseCv(
+      withSections(
+        { ...certifications, entries: [{ subtitle: "Somewhere", bullets: [] }] },
+        { ...certifications, heading: "" },
+        { kind: "languages", entries: [{ proficiency: "Fluent" }] },
+      ),
+    );
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.issues.map((i) => i.path)).toEqual(["sections.0.entries.0.title", "sections.1.heading", "sections.2.entries.0.language"]);
+    }
+  });
+});

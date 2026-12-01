@@ -36,17 +36,29 @@ type TextFieldProps = {
   className?: string;
   /** Hide the label visually (it is still read out). */
   hideLabel?: boolean;
+  /** Values the input suggests as the user types; any other text is accepted too. */
+  suggestions?: readonly string[];
 };
 
 /** A labelled text input (or text box) that shows the validation issues for its `path` once they may be shown. */
-export function TextField({ label, path, value, onChange, multiline, placeholder, type, className, hideLabel }: TextFieldProps) {
+export function TextField({ label, path, value, onChange, multiline, placeholder, type, className, hideLabel, suggestions }: TextFieldProps) {
   const id = useId();
+  const listId = useId();
   const { shown, touch } = useFieldIssues(path);
   const invalid = shown.length > 0 || undefined;
   const control = multiline ? (
     <Textarea id={id} value={value} rows={2} placeholder={placeholder} aria-invalid={invalid} onBlur={touch} onChange={(e) => onChange(e.target.value)} />
   ) : (
-    <Input id={id} type={type} value={value} placeholder={placeholder} aria-invalid={invalid} onBlur={touch} onChange={(e) => onChange(e.target.value)} />
+    <Input
+      id={id}
+      type={type}
+      value={value}
+      placeholder={placeholder}
+      list={suggestions ? listId : undefined}
+      aria-invalid={invalid}
+      onBlur={touch}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
   return (
     <Field data-invalid={invalid} className={className}>
@@ -54,6 +66,13 @@ export function TextField({ label, path, value, onChange, multiline, placeholder
         {label}
       </FieldLabel>
       {control}
+      {suggestions && (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+      )}
       <FieldError errors={shown} />
     </Field>
   );

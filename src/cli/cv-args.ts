@@ -12,8 +12,11 @@ export type CvCommand =
   | { kind: "pdf"; id: number; out?: string }
   /** `job` is where to read a job description to score keywords against; absent means structure only. */
   | { kind: "ats"; id: number; job?: { file: string } | "stdin" }
-  /** `file` absent means the CV JSON comes from stdin. */
-  | { kind: "create"; name: string; file?: string; parentId?: number; targetRole?: string }
+  /** `file` absent means the CV JSON comes from stdin; `fromProfile` copies the master profile instead (no file, no parent). */
+  | { kind: "create"; name: string; file?: string; parentId?: number; fromProfile?: true; targetRole?: string }
+  | { kind: "profile-show"; out?: string }
+  /** `file` absent means the master profile's JSON comes from stdin. */
+  | { kind: "profile-set"; file?: string }
   /** `job` is where to read the job description; absent means none. A missing date means today. */
   | {
       kind: "application-create";
@@ -40,7 +43,7 @@ export type CvCommand =
   | { kind: "cover-letter-create"; applicationId: number; file?: string; replace: boolean }
   | { kind: "cover-letter-export"; applicationId: number; out?: string }
   | { kind: "cover-letter-pdf"; applicationId: number; out?: string }
-  /** `fromId` picks the version to tailor; absent means the application's CV version, or the newest. */
+  /** `fromId` picks the comparison version; absent means the application's CV version, or the newest. */
   | { kind: "tailor-show"; applicationId: number; fromId?: number }
   /** `file` absent means the draft CV JSON comes from stdin. */
   | { kind: "tailor-check"; applicationId: number; fromId?: number; file?: string }
@@ -228,6 +231,24 @@ function parseCoverLetterCommand(subcommand: string | undefined, args: string[])
   }
 }
 
+function parseProfileCommand(subcommand: string | undefined, args: string[]): CvCommand {
+  switch (subcommand) {
+    case "show": {
+      const { values } = parseArgs({ args, options: { out: { type: "string", short: "o" } } });
+      return { kind: "profile-show", ...(values.out !== undefined && { out: values.out }) };
+    }
+    case "set": {
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { file: { type: "string", short: "f" } } });
+      if (positionals.some((p) => p !== "-")) throw new UsageError("`profile set` takes the profile on stdin or with --file.");
+      return { kind: "profile-set", ...(values.file !== undefined && values.file !== "-" && { file: values.file }) };
+    }
+    case undefined:
+      throw new UsageError("`profile` needs a subcommand: show or set.");
+    default:
+      throw new UsageError(`Unknown profile command "${subcommand}"; use show or set.`);
+  }
+}
+
 const TAILOR_SUBCOMMANDS = "show, check, save or ai-ats";
 
 function parseTailorCommand(subcommand: string | undefined, args: string[]): CvCommand {
@@ -266,7 +287,7 @@ function parseTailorCommand(subcommand: string | undefined, args: string[]): CvC
     case "save": {
       const name = option("name");
       const targetRole = option("target-role");
-      if (name !== undefined && !name.trim()) throw new UsageError("--name cannot be blank; leave it out for \"<source name> - <company>\".");
+      if (name !== undefined && !name.trim()) throw new UsageError("--name cannot be blank; leave it out for \"<company> - <position>\".");
       if (targetRole !== undefined && !targetRole.trim()) throw new UsageError("--target-role cannot be blank; leave it out for the position.");
       return {
         kind: "tailor-save",
@@ -324,9 +345,14 @@ function parseCommand(command: string | undefined, args: string[]): CvCommand {
           name: { type: "string" },
           file: { type: "string", short: "f" },
           parent: { type: "string" },
+          "from-profile": { type: "boolean", default: false },
           "target-role": { type: "string" },
         },
       });
+      const fromProfile = values["from-profile"];
+      if (fromProfile && (values.parent !== undefined || values.file !== undefined || positionals.length > 0)) {
+        throw new UsageError("`create --from-profile` copies the master profile: it takes no --parent, --file or stdin.");
+      }
       if (positionals.some((p) => p !== "-")) {
         throw new UsageError(`Unexpected argument "${positionals.find((p) => p !== "-")}"; pass the CV with --file or stdin.`);
       }
@@ -338,9 +364,12 @@ function parseCommand(command: string | undefined, args: string[]): CvCommand {
         name,
         ...(values.file !== undefined && values.file !== "-" && { file: values.file }),
         ...(values.parent !== undefined && { parentId: versionId(values.parent, "--parent") }),
+        ...(fromProfile && { fromProfile: true as const }),
         ...(targetRole && { targetRole }),
       };
     }
+    case "profile":
+      return parseProfileCommand(args[0], args.slice(1));
     case "backup": {
       const { values } = parseArgs({ args, options: { out: { type: "string", short: "o" } } });
       return { kind: "backup", ...(values.out !== undefined && { out: values.out }) };

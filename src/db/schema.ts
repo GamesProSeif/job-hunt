@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { check, index, integer, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Cv } from "@/cv/schema";
 import type { ApplicationStatus } from "@/applications/status";
 import type { CoverLetter } from "@/cover-letters/schema";
@@ -7,17 +7,37 @@ import type { AiAtsResult } from "@/tailoring/ai-ats-schema";
 import type { DroppedLead, LeadRunStatus, RemoteScope } from "@/leads/schema";
 import type { LeadRunProgress } from "@/leads/progress";
 
-/** A CV version: a complete, structured CV. Edits create a new version pointing at its parent. */
+/**
+ * A CV version: a complete, structured CV. A version made from another records it as its parent; one cut from the
+ * master profile records that with `fromMasterProfile` instead (never both).
+ */
 export const cvVersions = sqliteTable("cv_versions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
   targetRole: text("target_role"),
   parentId: integer("parent_id").references((): AnySQLiteColumn => cvVersions.id),
+  fromMasterProfile: integer("from_master_profile", { mode: "boolean" }).notNull().default(false),
   cv: text("cv", { mode: "json" }).$type<Cv>().notNull(),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
 });
+
+/**
+ * The master profile: the person's complete record in the CV schema, with no page limit. One row (id 1), edited in
+ * place; never sent, locked or versioned. See ADR-0004.
+ */
+export const masterProfile = sqliteTable(
+  "master_profile",
+  {
+    id: integer("id").primaryKey(),
+    cv: text("cv", { mode: "json" }).$type<Cv>().notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [check("master_profile_single_row", sql`${table.id} = 1`)],
+);
 
 /** An application: one job applied for, with the CV version sent. Linking a CV version locks it (see `lockedCvVersions`). */
 export const applications = sqliteTable(

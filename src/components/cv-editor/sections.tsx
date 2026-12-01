@@ -3,13 +3,18 @@
 import { useId, type ReactNode } from "react";
 import {
   HEADER_FIELDS,
+  LANGUAGE_PROFICIENCIES,
   newEntry,
+  newLanguage,
+  newListEntry,
   newProject,
   newSkillGroup,
   type DateDraft,
   type EndDateDraft,
   type EntryDraft,
   type HeaderDraft,
+  type LanguageDraft,
+  type ListEntryDraft,
   type ProjectDraft,
   type SectionDraft,
   type SkillGroupDraft,
@@ -132,6 +137,60 @@ function EntryEditor({ path, entry, onChange, controls }: { path: string; entry:
   );
 }
 
+function ListEntryEditor({ path, entry, onChange, controls }: {
+  path: string;
+  entry: ListEntryDraft;
+  onChange: (entry: ListEntryDraft) => void;
+  controls: ReactNode;
+}) {
+  return (
+    <div className="space-y-3 rounded-lg border bg-background p-3">
+      <div className="flex items-start gap-2">
+        <div className="grid flex-1 gap-3 sm:grid-cols-2">
+          <TextField label="Title" path={`${path}.title`} value={entry.title} onChange={(title) => onChange({ ...entry, title })} />
+          <TextField
+            label="Subtitle (optional)"
+            path={`${path}.subtitle`}
+            placeholder="Issuer, organisation, …"
+            value={entry.subtitle}
+            onChange={(subtitle) => onChange({ ...entry, subtitle })}
+          />
+        </div>
+        {controls}
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
+        <DateFields label="Date or start (optional)" path={`${path}.start`} date={entry.start} onChange={(start) => onChange({ ...entry, start })} />
+        <EndDateFields path={`${path}.end`} end={entry.end} onChange={(end) => onChange({ ...entry, end })} />
+      </div>
+      <BulletsEditor path={`${path}.bullets`} bullets={entry.bullets} onChange={(bullets) => onChange({ ...entry, bullets })} />
+    </div>
+  );
+}
+
+function LanguageEditor({ path, language, onChange, controls }: {
+  path: string;
+  language: LanguageDraft;
+  onChange: (language: LanguageDraft) => void;
+  controls: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2">
+      <div className="grid flex-1 gap-3 sm:grid-cols-2">
+        <TextField label="Language" path={`${path}.language`} value={language.language} onChange={(value) => onChange({ ...language, language: value })} />
+        <TextField
+          label="Proficiency (optional)"
+          path={`${path}.proficiency`}
+          placeholder="Native, Fluent, B2, …"
+          suggestions={LANGUAGE_PROFICIENCIES}
+          value={language.proficiency}
+          onChange={(proficiency) => onChange({ ...language, proficiency })}
+        />
+      </div>
+      {controls}
+    </div>
+  );
+}
+
 function ProjectEditor({ path, project, onChange, controls }: {
   path: string;
   project: ProjectDraft;
@@ -220,6 +279,36 @@ export function SectionBodyEditor({ path, section, onChange }: { path: string; s
             renderItem={(group, i, set, controls) => <SkillGroupEditor path={`${path}.groups.${i}`} group={group} onChange={set} controls={controls} />}
           />
           <AddButton onClick={() => onChange({ ...section, groups: [...section.groups, newSkillGroup()] })}>Add skill group</AddButton>
+        </div>
+      );
+    case "list":
+      return (
+        <div className="space-y-3">
+          <ListEditor
+            items={section.entries}
+            onChange={(entries) => onChange({ ...section, entries })}
+            itemLabel={(i) => `entry ${i + 1}`}
+            className="space-y-3"
+            renderItem={(entry, i, set, controls) => (
+              <ListEntryEditor path={`${path}.entries.${i}`} entry={entry} onChange={set} controls={controls} />
+            )}
+          />
+          <AddButton onClick={() => onChange({ ...section, entries: [...section.entries, newListEntry()] })}>Add entry</AddButton>
+        </div>
+      );
+    case "languages":
+      return (
+        <div className="space-y-3">
+          <ListEditor
+            items={section.entries}
+            onChange={(entries) => onChange({ ...section, entries })}
+            itemLabel={(i) => `language ${i + 1}`}
+            className="space-y-3"
+            renderItem={(language, i, set, controls) => (
+              <LanguageEditor path={`${path}.entries.${i}`} language={language} onChange={set} controls={controls} />
+            )}
+          />
+          <AddButton onClick={() => onChange({ ...section, entries: [...section.entries, newLanguage()] })}>Add language</AddButton>
         </div>
       );
   }

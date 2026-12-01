@@ -2,14 +2,16 @@
 
 import { useDeferredValue, useEffect, useMemo, useState, useTransition } from "react";
 import { saveCvAction, type SaveCvResult } from "@/app/cv/actions";
+import { saveMasterProfileAction } from "@/app/profile/actions";
 import {
   checkDraft,
   cvToDraft,
   describePath,
   draftToCvInput,
+  emptyDraft,
   moveItem,
   newSection,
-  SECTION_HEADINGS,
+  SECTION_LABELS,
   type CvDraft,
   type SectionKind,
 } from "@/cv/draft";
@@ -21,23 +23,27 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EditorIssues, ItemControls, TextField, selectClassName } from "./fields";
 import { EditorLayout, PreviewPane, useEditorIssues, useLeaveWarning } from "./editor-layout";
 import { HeaderEditor, SectionBodyEditor } from "./sections";
+import { CreateFromProfileButton } from "@/components/create-from-profile-button";
 
-type Props = { versionId: number; versionName: string; cv: Cv; fontCss: string };
+/** What the editor edits: a CV version, or the master profile (null `cv` until it is first saved). */
+export type CvEditorTarget = { kind: "version"; id: number; name: string } | { kind: "master-profile" };
+
+type Props = { target: CvEditorTarget; cv: Cv | null; fontCss: string };
 
 type StoredDraft = { draft: CvDraft; base: CvDraft };
 
 const LEAVE_WARNING = "You have unsaved changes. Leave this page anyway? They stay in this browser as a draft until you save or discard them.";
 
-function storageKey(versionId: number): string {
-  return `cv-editor-draft:${versionId}`;
+function storageKey(target: CvEditorTarget): string {
+  return `cv-editor-draft:${target.kind === "version" ? target.id : "master-profile"}`;
 }
 
 const sameDraft = (a: CvDraft, b: CvDraft) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The unsaved draft left in this browser by an earlier visit, if any. */
-function readStoredDraft(versionId: number): StoredDraft | null {
+function readStoredDraft(key: string): StoredDraft | null {
   try {
-    const raw = localStorage.getItem(storageKey(versionId));
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     const stored = JSON.parse(raw) as StoredDraft;
     // Throws on a draft that isn't shaped like one (corrupt, or from an older editor), which is then ignored.
@@ -49,10 +55,10 @@ function readStoredDraft(versionId: number): StoredDraft | null {
   }
 }
 
-function writeStoredDraft(versionId: number, stored: StoredDraft | null): void {
+function writeStoredDraft(key: string, stored: StoredDraft | null): void {
   try {
-    if (stored) localStorage.setItem(storageKey(versionId), JSON.stringify(stored));
-    else localStorage.removeItem(storageKey(versionId));
+    if (stored) localStorage.setItem(key, JSON.stringify(stored));
+    else localStorage.removeItem(key);
   } catch {
     // Storage is unavailable (private window, quota): the leave warnings still guard the draft.
   }
@@ -61,14 +67,17 @@ function writeStoredDraft(versionId: number, stored: StoredDraft | null): void {
 type Restored = { savedChangedSince: boolean };
 
 /**
- * Edits a CV version's content field by field, with a live Harvard-style preview and page-count warning.
- * Unsaved changes are kept in this browser and restored on the next visit, and leaving the page asks first.
+ * Edits a CV version's or the master profile's content field by field, with a live Harvard-style preview. A version's
+ * preview warns past one page; the master profile has no page limit. Unsaved changes are kept in this browser and
+ * restored on the next visit, and leaving the page asks first.
  */
-export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
+export function CvEditor({ target, cv, fontCss }: Props) {
+  const key = storageKey(target);
+  const isProfile = target.kind === "master-profile";
   // Rendered on the client only (see ./index.tsx), so reading storage while initialising state is safe.
   const [initial] = useState(() => {
-    const base = cvToDraft(cv);
-    const stored = readStoredDraft(versionId);
+    const base = cv ? cvToDraft(cv) : emptyDraft();
+    const stored = readStoredDraft(key);
     if (stored && !sameDraft(stored.draft, base)) {
       return { base, draft: stored.draft, restored: { savedChangedSince: !sameDraft(stored.base, base) } as Restored | null };
     }
@@ -87,7 +96,10 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
   const previewMarkup = useMemo(() => harvardMarkup(previewCv), [previewCv]);
   const dirty = useMemo(() => !sameDraft(draft, saved), [draft, saved]);
 
-  useEffect(() => writeStoredDraft(versionId, dirty ? { draft, base: saved } : null), [versionId, draft, saved, dirty]);
+  // Whether a master profile is stored: until then there is nothing to make a version from.
+  const [profileSaved, setProfileSaved] = useState(cv !== null);
+
+  useEffect(() => writeStoredDraft(key, dirty ? { draft, base: saved } : null), [key, draft, saved, dirty]);
 
   useLeaveWarning(dirty);
   const { context: issuesContext, resetTouched } = useEditorIssues(check.issues, showAll);
@@ -110,13 +122,15 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
     const sent = draft;
     // What the server stores: trimmed, blank optionals dropped, skills re-joined. Comparing against it keeps
     // "unsaved changes" and a restored draft's "changed since" notice honest.
-    const stored = cvToDraft(check.cv);
+    const storedDraft = cvToDraft(check.cv);
     startSaving(async () => {
-      const outcome = await saveCvAction(versionId, draftToCvInput(sent));
+      const input = draftToCvInput(sent);
+      const outcome = isProfile ? await saveMasterProfileAction(input) : await saveCvAction(target.id, input);
       setResult(outcome);
       if (outcome.status === "saved") {
-        setSaved(stored);
-        setDraft((current) => (current === sent ? stored : current));
+        setSaved(storedDraft);
+        setProfileSaved(true);
+        setDraft((current) => (current === sent ? storedDraft : current));
         setShowAll(false);
         resetTouched();
         setRestored(null);
@@ -137,14 +151,20 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
   return (
     <EditorIssues.Provider value={issuesContext}>
       <EditorLayout
-        backHref={`/cv/${versionId}`}
-        backLabel={versionName}
+        backHref={isProfile ? "/cv" : `/cv/${target.id}`}
+        backLabel={isProfile ? "CV versions" : target.name}
         leaveWarning={LEAVE_WARNING}
         dirty={dirty}
-        heading="Edit CV"
+        heading={isProfile ? "Master profile" : "Edit CV"}
         status={status}
         actions={
           <>
+            {isProfile && (
+              <CreateFromProfileButton
+                disabled={!profileSaved || dirty || saving}
+                title={!profileSaved ? "Save the profile first" : dirty ? "Save or discard your changes first" : undefined}
+              />
+            )}
             {dirty && (
               <Button type="button" variant="ghost" onClick={discard} disabled={saving}>
                 Discard changes
@@ -157,6 +177,14 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
         }
         alerts={
           <>
+            {isProfile && (
+              <Alert>
+                <AlertTitle>Everything, with no page limit</AlertTitle>
+                <AlertDescription>
+                  Put every role, project, bullet and skill here. It is never sent: each CV version is cut down from it.
+                </AlertDescription>
+              </Alert>
+            )}
             {restored && (
               <Alert>
                 <AlertTitle>Restored your unsaved changes</AlertTitle>
@@ -175,8 +203,9 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
         }
         preview={
           <PreviewPane
-            documentName="CV"
+            documentName={isProfile ? "Master profile" : "CV"}
             overflowAdvice="Aim for one page: tighten bullets or drop older entries."
+            noPageLimit={isProfile}
             markup={previewMarkup}
             fontCss={fontCss}
           />
@@ -209,14 +238,14 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
                 <CardHeader className="flex flex-row items-start gap-2">
                   <div className="flex-1">
                     <TextField
-                      label={`${SECTION_HEADINGS[section.kind]} section heading`}
+                      label={`${SECTION_LABELS[section.kind]} section heading`}
                       path={`${path}.heading`}
                       value={section.heading}
                       onChange={(heading) => setSection({ ...section, heading })}
                     />
                   </div>
                   <ItemControls
-                    label={`${section.heading || SECTION_HEADINGS[section.kind]} section`}
+                    label={`${section.heading || SECTION_LABELS[section.kind]} section`}
                     index={index}
                     count={draft.sections.length}
                     onMove={(to) => setSections(moveItem(draft.sections, index, to))}
@@ -237,9 +266,9 @@ export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
               value={newKind}
               onChange={(event) => setNewKind(event.target.value as SectionKind)}
             >
-              {(Object.keys(SECTION_HEADINGS) as SectionKind[]).map((kind) => (
+              {(Object.keys(SECTION_LABELS) as SectionKind[]).map((kind) => (
                 <option key={kind} value={kind}>
-                  {SECTION_HEADINGS[kind]}
+                  {SECTION_LABELS[kind]}
                 </option>
               ))}
             </select>

@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createSampleCvVersion } from "@/cv/test-fixtures";
+import { createSampleCvVersion, sampleCv } from "@/cv/test-fixtures";
 import { closePdfRenderer } from "@/cv/render-pdf";
 import { openDb, type Db } from "@/db/client";
 import { createCvVersion, getCvVersion, listCvVersions } from "@/cv/versions";
 import { createApplication, getApplication } from "@/applications/applications";
 import { isCvVersionInUse } from "@/cv/manage-versions";
+import { getMasterProfile, setMasterProfile } from "@/cv/master-profile";
 import { runCvCommand, type CvCliIo } from "./cv-commands";
 import type { ParsedCvArgs } from "./cv-args";
 
@@ -31,31 +32,42 @@ let db: Db;
 beforeEach(() => {
   db = openDb(":memory:");
   createSampleCvVersion(db);
+  setMasterProfile(db, sampleCv);
 });
 afterAll(closePdfRenderer);
 
 describe("tailor show", () => {
-  it("prints the application's job description and its CV version's record in one call", async () => {
+  it("prints the application's job description, the master profile and the comparison version in one call", async () => {
     const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
     const cli = harness(db);
     expect(await cli.run({ kind: "tailor-show", applicationId: id })).toBe(0);
     expect(JSON.parse(cli.stdout())).toMatchObject({
       application: { id, company: "Acme", position: "AI Engineer", jobDescription: JD },
-      source: { id: 1, name: "Sample CV", cv: getCvVersion(db, 1)!.cv },
+      masterProfile: getMasterProfile(db),
+      compareWith: { id: 1, name: "Sample CV", cv: getCvVersion(db, 1)!.cv },
     });
   });
 
-  it("tailors the newest version when the application has none, or the version asked for", async () => {
+  it("compares with the newest version when the application has none, or the version asked for", async () => {
     const newer = createCvVersion(db, { name: "CV 4.1", cv: getCvVersion(db, 1)!.cv });
     const { id } = createApplication(db, acme);
 
     const newest = harness(db);
     expect(await newest.run({ kind: "tailor-show", applicationId: id })).toBe(0);
-    expect(JSON.parse(newest.stdout()).source.id).toBe(newer.id);
+    expect(JSON.parse(newest.stdout()).compareWith.id).toBe(newer.id);
 
     const chosen = harness(db);
     expect(await chosen.run({ kind: "tailor-show", applicationId: id, fromId: 1 })).toBe(0);
-    expect(JSON.parse(chosen.stdout()).source.id).toBe(1);
+    expect(JSON.parse(chosen.stdout()).compareWith.id).toBe(1);
+  });
+
+  it("prints no comparison version when there is none", async () => {
+    const fresh = openDb(":memory:");
+    setMasterProfile(fresh, sampleCv);
+    const { id } = createApplication(fresh, acme);
+    const cli = harness(fresh);
+    expect(await cli.run({ kind: "tailor-show", applicationId: id })).toBe(0);
+    expect(JSON.parse(cli.stdout()).compareWith).toBeNull();
   });
 
   it("explains an application without a job description, an unknown application and an unknown version", async () => {
@@ -74,14 +86,20 @@ describe("tailor show", () => {
     expect(await unknownVersion.run({ kind: "tailor-show", applicationId: withJd.id, fromId: 99 })).toBe(1);
     expect(unknownVersion.stderr()).toContain("No CV version with id 99");
   });
+});
 
-  it("explains that there is no CV version to tailor in an empty database", async () => {
-    const empty = openDb(":memory:");
-    const { id } = createApplication(empty, acme);
-    const cli = harness(empty);
-    expect(await cli.run({ kind: "tailor-show", applicationId: id })).toBe(1);
-    expect(cli.stderr()).toContain("no CV version to tailor");
-    expect(cli.stderr()).toContain("yarn cv create");
+describe("tailoring without a master profile", () => {
+  it("fails clearly for show, check and save, saving nothing", async () => {
+    const noProfile = openDb(":memory:");
+    createSampleCvVersion(noProfile);
+    const { id } = createApplication(noProfile, { ...acme, cvVersionId: 1 });
+    for (const kind of ["tailor-show", "tailor-check", "tailor-save"] as const) {
+      const cli = harness(noProfile, JSON.stringify(sampleCv));
+      expect(await cli.run({ kind, applicationId: id })).toBe(1);
+      expect(cli.stderr()).toContain("no master profile");
+      expect(cli.stderr()).toContain("/profile");
+    }
+    expect(listCvVersions(noProfile)).toHaveLength(1);
   });
 });
 
@@ -100,7 +118,7 @@ describe("tailor save", () => {
     expect(await cli.run({ kind: "tailor-save", applicationId: id })).toBe(0);
     const result = JSON.parse(cli.stdout());
 
-    expect(result.version).toMatchObject({ name: "Sample CV - Acme", targetRole: "AI Engineer", parentId: 1 });
+    expect(result.version).toMatchObject({ name: "Acme - AI Engineer", targetRole: "AI Engineer", parentId: null, fromMasterProfile: true });
     expect(getCvVersion(db, result.version.id)!.cv).toEqual(withKubernetes(db));
     expect(getApplication(db, id)!.cvVersionId).toBe(result.version.id);
     expect(isCvVersionInUse(db, result.version.id)).toBe(true);
@@ -112,6 +130,18 @@ describe("tailor save", () => {
     expect(after.keywords.score).toBeGreaterThan(before.keywords.score);
     expect(gained).toEqual([{ term: "Kubernetes", category: "tool" }]);
     expect(lost).toEqual([]);
+  });
+});
+
+describe("tailor save with --from", () => {
+  it("still records the version as made from the master profile, comparing against the version asked for", async () => {
+    createCvVersion(db, { name: "CV 4.1", cv: getCvVersion(db, 1)!.cv }); // the newest, so only --from picks version 1
+    const { id } = createApplication(db, acme);
+    const cli = harness(db, JSON.stringify(withKubernetes(db)));
+    expect(await cli.run({ kind: "tailor-save", applicationId: id, fromId: 1 })).toBe(0);
+    const result = JSON.parse(cli.stdout());
+    expect(result.version).toMatchObject({ parentId: null, fromMasterProfile: true });
+    expect(result.ats.before.versionId).toBe(1);
   });
 });
 
@@ -143,6 +173,21 @@ describe("tailor check", () => {
     expect(gained).toEqual([{ term: "Kubernetes", category: "tool" }]);
     expect(listCvVersions(db)).toHaveLength(1);
     expect(getApplication(db, id)!.cvVersionId).toBe(1);
+  });
+});
+
+describe("tailor check with no comparison version", () => {
+  it("reports the draft's own check only", async () => {
+    const fresh = openDb(":memory:");
+    setMasterProfile(fresh, sampleCv);
+    const { id } = createApplication(fresh, acme);
+    const cli = harness(fresh, JSON.stringify(sampleCv));
+    expect(await cli.run({ kind: "tailor-check", applicationId: id })).toBe(0);
+    const report = JSON.parse(cli.stdout());
+    expect(report.before).toBeNull();
+    expect(report.after).toMatchObject({ versionId: null, passed: true, pageCount: 1 });
+    expect(report).not.toHaveProperty("gained");
+    expect(cli.stderr()).toBe("");
   });
 });
 
@@ -214,7 +259,7 @@ describe("help", () => {
   it("documents the tailor commands and their options", async () => {
     const cli = harness(db);
     await cli.run({ kind: "help" });
-    for (const text of ["tailor show", "tailor check", "tailor save", "tailor ai-ats", "--from", "--version", ".claude/skills/tailor-cv"]) {
+    for (const text of ["tailor show", "tailor check", "tailor save", "tailor ai-ats", "--from", "--version", ".claude/skills/tailor-cv", "master profile"]) {
       expect(cli.stdout()).toContain(text);
     }
   });

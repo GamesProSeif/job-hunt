@@ -9,6 +9,8 @@ yarn install     # also downloads Playwright's Chromium for PDF export
 yarn dev         # creates/migrates the database (empty on first run), starts http://localhost:3000
 ```
 
+The **master profile** (`/profile`) is your complete record: every role, project, bullet and skill, with no page limit. It is edited in place with the CV editor, never sent, and has no PDF or ATS check. **New CV version from profile** copies it into a new CV version for you to cut down; the CV versions page shows such versions' parent as "Master profile". Besides summary, experience, education, projects and skills, a CV can have **list** sections (a heading of your choice over titled entries with an optional subtitle, date and bullets: certifications, awards, volunteering, ...) and a **languages** section.
+
 Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past one page. The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
 
 Below the preview, the **ATS check** reads the text back out of the version's PDF the way an applicant tracking system would and checks that every section heading comes out in order, the name and contact details are detectable, dates use one format, and no text is lost. Paste a job description to also get a keyword coverage score with matched and missing keywords (skills, tools, role terms). The same check is served at `POST /cv/<id>/ats` with `{ "jobDescription": "..." }`.
@@ -55,7 +57,7 @@ The SQLite database lives at `data/job-hunt.db` (override with `DATABASE_PATH`).
 
 ## CV CLI (for AI agents)
 
-Claude Code reads and writes CV versions through a CLI over the same database and schema as the app. A CV version is one complete record (header, summary, experience, education, projects, skills), which `create` takes as JSON on stdin:
+Claude Code reads and writes CV versions through a CLI over the same database and schema as the app. A CV version is one complete record (header, summary, experience, education, projects, skills, list, languages), which `create` takes as JSON on stdin:
 
 ```sh
 yarn -s cv create --name "CV 4.1 - Acme" --parent 1 --target-role "AI Engineer" <<'EOF'
@@ -71,6 +73,8 @@ EOF
 yarn -s cv pdf 2        # render the stored record to a Harvard PDF, reporting the page count
 yarn -s cv list         # versions: id, name, target role, parent, created
 yarn -s cv export 1     # a version's record, in the shape create takes
+yarn -s cv profile show # the master profile's record; `profile set` stores one from stdin
+yarn -s cv create --name "CV - Acme" --from-profile   # a new version copied from the master profile
 yarn -s cv ats 2 --job - <<'EOF'
 <the job description>
 EOF
@@ -101,12 +105,12 @@ yarn -s cv application due      # follow-ups due today or overdue, each marked "
 
 ### Tailoring a CV for an application
 
-Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the source CV already says (never invent), keep it to one page, and run both ATS checks. The commands it uses:
+Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it to one page, and run both ATS checks. The commands it uses:
 
 ```sh
-yarn -s cv tailor show 1                       # job description + source CV record (+ latest AI ATS check) in one call
-yarn -s cv tailor check 1 --file draft.json    # keyword score before/after for a draft, saving nothing
-yarn -s cv tailor save 1 --file draft.json     # store the draft as a new version, link it to the application, report before/after
+yarn -s cv tailor show 1                       # job description + master profile + comparison version (+ latest AI ATS check) in one call
+yarn -s cv tailor check 1 --file draft.json    # keyword score against the comparison version for a draft, saving nothing
+yarn -s cv tailor save 1 --file draft.json     # store the draft as a version made from the master profile, link it, report before/after
 yarn -s cv tailor ai-ats 1 --file check.json   # store Claude's AI ATS check: requirements matched (with evidence) or missing
 ```
 
@@ -120,6 +124,7 @@ The AI ATS check covers what the fixed keyword list misses (synonyms, unlisted t
 - `src/cv/harvard.ts`: Harvard-style markup and print CSS
 - `src/cv/render-html.ts`: a standalone HTML document with Carlito (Calibri-metric) inlined; used by both the preview and the PDF
 - `src/cv/render-pdf.ts`: HTML → PDF with headless Chromium, plus the page count
+- `src/cv/master-profile.ts`: the master profile (one row, edited in place) and making a CV version from it
 - `src/cv/versions.ts`: storing and reading CV versions; `src/cv/test-fixtures.ts` holds a made-up CV for tests
 - `src/ats/structure.ts`: the ATS structural check of a PDF's extracted text against the CV it came from
 - `src/ats/keywords.ts`: keyword coverage of a job description (a built-in vocabulary of skills, tools and role terms)
@@ -128,7 +133,7 @@ The AI ATS check covers what the fixed keyword list misses (synonyms, unlisted t
 - `src/applications/status.ts`: the pipeline's statuses
 - `src/db/backup.ts`: the JSON backup of every table in the schema
 - `src/applications/pipeline.ts`: status changes and their history, notes, follow-up dates and the due list
-- `src/tailoring/tailoring.ts`: tailoring a CV for an application: its job description and source version, storing and linking the tailored version, and the before/after ATS report
+- `src/tailoring/tailoring.ts`: tailoring a CV for an application: its job description, the master profile and the comparison version, storing and linking the tailored version, and the before/after ATS report
 - `src/tailoring/ai-ats.ts`: storing and reading Claude's AI ATS checks (schema in `ai-ats-schema.ts`)
 - `src/leads/schema.ts`: the lead schema and `parseLeads`, which keeps valid leads and reports each dropped one
 - `src/leads/preferences.ts`: the leads search preferences

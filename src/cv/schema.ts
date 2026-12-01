@@ -41,6 +41,21 @@ export const cvSkillGroupSchema = z.object({
   items: z.array(nonEmpty).min(1),
 });
 
+/** A list section's entry: a certification, award, publication, volunteering role and so on. A single date is `start` alone. */
+export const cvListEntrySchema = z.object({
+  title: nonEmpty,
+  subtitle: nonEmpty.optional(),
+  start: cvDateSchema.optional(),
+  end: z.union([cvDateSchema, z.literal("present")]).optional(),
+  bullets,
+});
+
+/** A language the person speaks; `proficiency` is free text ("Native", "Fluent", "B2"). */
+export const cvLanguageSchema = z.object({
+  language: nonEmpty,
+  proficiency: nonEmpty.optional(),
+});
+
 export const cvSectionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("summary"), heading: nonEmpty.default("Summary"), text: nonEmpty }),
   z.object({
@@ -63,6 +78,17 @@ export const cvSectionSchema = z.discriminatedUnion("kind", [
     heading: nonEmpty.default("Skills"),
     groups: z.array(cvSkillGroupSchema),
   }),
+  /** A heading of the user's choice ("Certifications", "Awards", ...) over titled entries. */
+  z.object({
+    kind: z.literal("list"),
+    heading: nonEmpty,
+    entries: z.array(cvListEntrySchema),
+  }),
+  z.object({
+    kind: z.literal("languages"),
+    heading: nonEmpty.default("Languages"),
+    entries: z.array(cvLanguageSchema),
+  }),
 ]);
 
 /** A complete, structured CV. Sections render in the order given. */
@@ -75,6 +101,8 @@ export type Cv = z.infer<typeof cvSchema>;
 export type CvInput = z.input<typeof cvSchema>;
 export type CvDate = z.infer<typeof cvDateSchema>;
 export type CvEntry = z.infer<typeof cvEntrySchema>;
+export type CvListEntry = z.infer<typeof cvListEntrySchema>;
+export type CvLanguage = z.infer<typeof cvLanguageSchema>;
 export type CvSection = z.infer<typeof cvSectionSchema>;
 
 export type CvIssue = { path: string; message: string };

@@ -1,5 +1,8 @@
 import { formatDateRange } from "@/cv/harvard";
-import type { Cv, CvEntry } from "@/cv/schema";
+import type { Cv, CvDate } from "@/cv/schema";
+
+/** An entry with a title row that ends in its dates: experience, education and list entries. */
+type DatedEntry = { title: string; start?: CvDate; end?: CvDate | "present" };
 
 export type SectionsCheck = {
   passed: boolean;
@@ -125,9 +128,11 @@ function squash(text: string): string {
   return text.replace(/\s+/g, "");
 }
 
-function datedEntries(cv: Cv): CvEntry[] {
+function datedEntries(cv: Cv): DatedEntry[] {
   return cv.sections
-    .flatMap((section) => (section.kind === "experience" || section.kind === "education" ? section.entries : []))
+    .flatMap((section): DatedEntry[] =>
+      section.kind === "experience" || section.kind === "education" || section.kind === "list" ? section.entries : [],
+    )
     .filter((e) => formatDateRange(e.start, e.end));
 }
 
@@ -136,7 +141,7 @@ function datedEntries(cv: Cv): CvEntry[] {
  * right-aligned dates (a long title wraps below them). Only these are scanned for other date formats, so
  * wording in bullets ("now used by 40 teams") is not taken for a date.
  */
-function entryDateLines(entries: CvEntry[], textLines: string[]): string[] {
+function entryDateLines(entries: DatedEntry[], textLines: string[]): string[] {
   const rows: string[] = [];
   let from = 2; // past the name and the CV's own title, which may equal an entry's title
   for (const entry of entries) {
@@ -184,6 +189,12 @@ function cvTextPieces(cv: Cv): string[] {
         break;
       case "skills":
         for (const g of section.groups) pieces.push(`${g.label}: ${g.items.join(", ")}`);
+        break;
+      case "list":
+        for (const e of section.entries) pieces.push(e.title, e.subtitle, ...e.bullets);
+        break;
+      case "languages":
+        for (const l of section.entries) pieces.push(l.language, l.proficiency);
         break;
     }
   }

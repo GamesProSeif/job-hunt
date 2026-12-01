@@ -1,4 +1,4 @@
-import { parseCv, type Cv, type CvDate, type CvEntry, type CvInput, type CvIssue, type CvSection } from "./schema";
+import { parseCv, type Cv, type CvDate, type CvEntry, type CvInput, type CvIssue, type CvListEntry, type CvSection } from "./schema";
 
 /**
  * A CV as the editor holds it: every field is the text in its input, shaped like the CV so that a validation
@@ -21,22 +21,35 @@ export type EntryDraft = {
 export type ProjectDraft = { name: string; url: string; bullets: string[] };
 /** `items` is comma-separated, as the CV prints it. */
 export type SkillGroupDraft = { label: string; items: string };
+export type ListEntryDraft = { title: string; subtitle: string; start: DateDraft; end: EndDateDraft; bullets: string[] };
+export type LanguageDraft = { language: string; proficiency: string };
 
 export type SectionDraft =
   | { kind: "summary"; heading: string; text: string }
   | { kind: "experience" | "education"; heading: string; entries: EntryDraft[] }
   | { kind: "projects"; heading: string; entries: ProjectDraft[] }
-  | { kind: "skills"; heading: string; groups: SkillGroupDraft[] };
+  | { kind: "skills"; heading: string; groups: SkillGroupDraft[] }
+  | { kind: "list"; heading: string; entries: ListEntryDraft[] }
+  | { kind: "languages"; heading: string; entries: LanguageDraft[] };
 
 export type SectionKind = SectionDraft["kind"];
 
-export const SECTION_HEADINGS: Record<SectionKind, string> = {
+/** What the editor calls each kind of section. */
+export const SECTION_LABELS: Record<SectionKind, string> = {
   summary: "Summary",
   experience: "Experience",
   education: "Education",
   projects: "Projects",
   skills: "Skills",
+  list: "List",
+  languages: "Languages",
 };
+
+/** A new section's heading: its label, except a list's, which the user names ("Certifications", "Awards", ...). */
+const DEFAULT_HEADINGS: Record<SectionKind, string> = { ...SECTION_LABELS, list: "" };
+
+/** Common proficiencies the editor suggests for a language; any other text is fine too. */
+export const LANGUAGE_PROFICIENCIES = ["Native", "Fluent", "Professional", "Conversational", "Basic", "A1", "A2", "B1", "B2", "C1", "C2"];
 
 /** The header's fields in form order. The first three are required; the rest are left out of the CV when blank. */
 export const HEADER_FIELDS = ["name", "title", "email", "phone", "location", "website", "linkedin", "github"] as const;
@@ -46,13 +59,27 @@ function dateDraft(date: CvDate | undefined): DateDraft {
   return { year: date ? String(date.year) : "", month: date?.month ? String(date.month) : "" };
 }
 
+function endDateDraft(end: CvDate | "present" | undefined): EndDateDraft {
+  return end === "present" ? { year: "", month: "", present: true } : { ...dateDraft(end), present: false };
+}
+
 function entryDraft(entry: CvEntry): EntryDraft {
   return {
     organisation: entry.organisation,
     location: entry.location ?? "",
     title: entry.title,
     start: dateDraft(entry.start),
-    end: entry.end === "present" ? { year: "", month: "", present: true } : { ...dateDraft(entry.end), present: false },
+    end: endDateDraft(entry.end),
+    bullets: [...entry.bullets],
+  };
+}
+
+function listEntryDraft(entry: CvListEntry): ListEntryDraft {
+  return {
+    title: entry.title,
+    subtitle: entry.subtitle ?? "",
+    start: dateDraft(entry.start),
+    end: endDateDraft(entry.end),
     bullets: [...entry.bullets],
   };
 }
@@ -72,7 +99,21 @@ function sectionDraft(section: CvSection): SectionDraft {
       };
     case "skills":
       return { kind: "skills", heading: section.heading, groups: section.groups.map((g) => ({ label: g.label, items: g.items.join(", ") })) };
+    case "list":
+      return { kind: "list", heading: section.heading, entries: section.entries.map(listEntryDraft) };
+    case "languages":
+      return {
+        kind: "languages",
+        heading: section.heading,
+        entries: section.entries.map((l) => ({ language: l.language, proficiency: l.proficiency ?? "" })),
+      };
   }
+}
+
+/** A blank CV: an empty header and no sections, for a master profile not filled in yet. */
+export function emptyDraft(): CvDraft {
+  const header = Object.fromEntries(HEADER_FIELDS.map((field) => [field, ""])) as HeaderDraft;
+  return { header, sections: [] };
 }
 
 /** The editable form of a stored CV. */
@@ -96,13 +137,29 @@ function cvDate(date: DateDraft): CvDate | undefined {
   };
 }
 
+function cvEndDate(end: EndDateDraft): CvDate | "present" | undefined {
+  return end.present ? "present" : cvDate(end);
+}
+
 function cvEntry(entry: EntryDraft) {
   const start = cvDate(entry.start);
-  const end = entry.end.present ? ("present" as const) : cvDate(entry.end);
+  const end = cvEndDate(entry.end);
   return {
     organisation: entry.organisation,
     ...(optional(entry.location) && { location: entry.location }),
     title: entry.title,
+    ...(start && { start }),
+    ...(end && { end }),
+    bullets: entry.bullets,
+  };
+}
+
+function cvListEntry(entry: ListEntryDraft) {
+  const start = cvDate(entry.start);
+  const end = cvEndDate(entry.end);
+  return {
+    title: entry.title,
+    ...(optional(entry.subtitle) && { subtitle: entry.subtitle }),
     ...(start && { start }),
     ...(end && { end }),
     bullets: entry.bullets,
@@ -133,6 +190,14 @@ function cvSection(section: SectionDraft): CvInput["sections"][number] {
             .map((item) => item.trim())
             .filter(Boolean),
         })),
+      };
+    case "list":
+      return { kind: "list", heading: section.heading, entries: section.entries.map(cvListEntry) };
+    case "languages":
+      return {
+        kind: "languages",
+        heading: section.heading,
+        entries: section.entries.map((l) => ({ language: l.language, ...(optional(l.proficiency) && { proficiency: l.proficiency }) })),
       };
   }
 }
@@ -171,13 +236,15 @@ export function issuesAt(issues: CvIssue[], path: string): CvIssue[] {
 
 /** An empty section of `kind` under its standard heading. */
 export function newSection(kind: SectionKind): SectionDraft {
-  const heading = SECTION_HEADINGS[kind];
+  const heading = DEFAULT_HEADINGS[kind];
   switch (kind) {
     case "summary":
       return { kind, heading, text: "" };
     case "experience":
     case "education":
     case "projects":
+    case "list":
+    case "languages":
       return { kind, heading, entries: [] };
     case "skills":
       return { kind, heading, groups: [] };
@@ -187,6 +254,16 @@ export function newSection(kind: SectionKind): SectionDraft {
 /** A blank experience or education entry. */
 export function newEntry(): EntryDraft {
   return { organisation: "", location: "", title: "", start: { year: "", month: "" }, end: { year: "", month: "", present: false }, bullets: [] };
+}
+
+/** A blank list entry. */
+export function newListEntry(): ListEntryDraft {
+  return { title: "", subtitle: "", start: { year: "", month: "" }, end: { year: "", month: "", present: false }, bullets: [] };
+}
+
+/** A blank language. */
+export function newLanguage(): LanguageDraft {
+  return { language: "", proficiency: "" };
 }
 
 /** A blank project. */
@@ -209,9 +286,10 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 }
 
 const ITEM_NAMES: Record<string, string> = { entries: "entry", groups: "group", bullets: "bullet" };
-/** What the editor calls a section's entries: a projects section's entries are projects. */
+const ENTRY_NAMES: Partial<Record<SectionKind, string>> = { projects: "project", languages: "language" };
+/** What the editor calls a section's entries: a projects section's entries are projects, a languages section's languages. */
 function itemName(section: SectionDraft | undefined, key: string): string | undefined {
-  return key === "entries" && section?.kind === "projects" ? "project" : ITEM_NAMES[key];
+  return (key === "entries" && section && ENTRY_NAMES[section.kind]) || ITEM_NAMES[key];
 }
 
 /** A field path as the user would find it: "Experience › entry 3 › start › year". */

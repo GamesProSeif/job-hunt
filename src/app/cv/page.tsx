@@ -6,6 +6,8 @@ import { getDb } from "@/db/client";
 import { cvVersionOverview } from "@/cv/manage-versions";
 import { NoCvYet } from "@/components/no-cv-yet";
 import { DuplicateVersionButton } from "@/components/duplicate-version-button";
+import { CreateFromProfileButton } from "@/components/create-from-profile-button";
+import { getMasterProfile } from "@/cv/master-profile";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -54,7 +56,9 @@ async function CvVersionTable() {
               <TableCell className="whitespace-normal max-md:hidden">{version.targetRole ?? <span className="text-muted-foreground">-</span>}</TableCell>
               <TableCell className="max-lg:hidden">
                 {version.parent ? (
-                  <Link href={`/cv/${version.parent.id}`} className="hover:underline">{version.parent.name}</Link>
+                  <Link href={version.parent.kind === "master-profile" ? "/profile" : `/cv/${version.parent.id}`} className="hover:underline">
+                    {version.parent.name}
+                  </Link>
                 ) : (
                   <span className="text-muted-foreground">-</span>
                 )}
@@ -75,10 +79,26 @@ async function CvVersionTable() {
   );
 }
 
+/** Make a version from the master profile, or point to it while it is empty. */
+async function FromProfile() {
+  await connection();
+  if (getMasterProfile(getDb())) return <CreateFromProfileButton />;
+  return (
+    <Link href="/profile" className={linkButtonClass}>
+      Fill in your master profile
+    </Link>
+  );
+}
+
 export default function CvVersionsPage() {
   return (
     <main className="space-y-4">
-      <h1 className="text-2xl font-semibold">CV versions</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">CV versions</h1>
+        <Suspense>
+          <FromProfile />
+        </Suspense>
+      </div>
       <Suspense fallback={<LoadingBlock />}>
         <CvVersionTable />
       </Suspense>

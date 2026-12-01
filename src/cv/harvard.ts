@@ -1,4 +1,4 @@
-import type { Cv, CvDate, CvEntry, CvSection } from "./schema";
+import type { Cv, CvDate, CvEntry, CvListEntry, CvSection } from "./schema";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -55,6 +55,12 @@ function entry(e: CvEntry, strongTitle: boolean): string {
   return `<div class="entry">${row(e.organisation, e.location, true)}${row(e.title, formatDateRange(e.start, e.end), strongTitle)}${bulletList(e.bullets)}</div>`;
 }
 
+/** Title and dates on one line, the subtitle under it, then the bullets. */
+function listEntry(e: CvListEntry): string {
+  const subtitle = e.subtitle ? row(e.subtitle, undefined, false) : "";
+  return `<div class="entry">${row(e.title, formatDateRange(e.start, e.end), true)}${subtitle}${bulletList(e.bullets)}</div>`;
+}
+
 function sectionBody(section: CvSection): string {
   switch (section.kind) {
     case "summary":
@@ -74,6 +80,12 @@ function sectionBody(section: CvSection): string {
       return section.groups
         .map((g) => `<p class="skills"><span class="strong">${escapeHtml(g.label)}:</span> ${escapeHtml(g.items.join(", "))}</p>`)
         .join("");
+    case "list":
+      return section.entries.map(listEntry).join("");
+    case "languages": {
+      const items = section.entries.map((l) => escapeHtml(l.proficiency ? `${l.language} (${l.proficiency})` : l.language));
+      return `<p class="languages">${items.join('<span class="sep"> • </span>')}</p>`;
+    }
   }
 }
 
@@ -133,7 +145,7 @@ a { color: inherit; text-decoration: none; }
 .cv h2::before, .cv h2::after { content: ""; flex: 1; border-bottom: 0.75pt solid #000; transform: translateY(3pt); }
 
 .cv .summary { text-align: left; }
-.cv .entry { break-inside: avoid; }
+.cv .entry, .cv .languages { break-inside: avoid; }
 .cv .entry + .entry { margin-top: 8pt; }
 .cv .project + .project { margin-top: 4pt; }
 .cv .row { display: flex; justify-content: space-between; gap: 12pt; }

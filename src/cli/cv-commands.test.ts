@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createSampleCvVersion } from "@/cv/test-fixtures";
+import { createSampleCvVersion, sampleCv } from "@/cv/test-fixtures";
 import { getDocumentProxy } from "unpdf";
 import { closePdfRenderer } from "@/cv/render-pdf";
 import fs from "node:fs";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { openDb, type Db } from "@/db/client";
 import { createCvVersion, getCvVersion, listCvVersions } from "@/cv/versions";
 import { isCvVersionInUse } from "@/cv/manage-versions";
+import { getMasterProfile, setMasterProfile } from "@/cv/master-profile";
 import { createApplication, todayIsoDate } from "@/applications/applications";
 import { COVER_LETTER_EXAMPLE, CV_RECORD_EXAMPLE, runCvCommand, type CvCliIo } from "./cv-commands";
 import type { ParsedCvArgs } from "./cv-args";
@@ -52,8 +53,18 @@ describe("list", () => {
       name: "CV 4.1 - Acme",
       targetRole: "AI Engineer",
       parentId: 1,
+      fromMasterProfile: false,
       createdAt: seed.createdAt.toISOString(),
     });
+  });
+
+  it("names the master profile as the parent of a version made from it", async () => {
+    setMasterProfile(db, sampleCv);
+    const created = harness(db);
+    expect(await created.run({ kind: "create", name: "CV - Acme", fromProfile: true })).toBe(0);
+    const cli = harness(db);
+    expect(await cli.run({ kind: "list", json: false })).toBe(0);
+    expect(cli.stdout().trim().split("\n")[2]).toMatch(/^2\s+CV - Acme\s+-\s+Master profile\s+\d{4}/);
   });
 
   it("prints a readable table by default", async () => {
@@ -62,6 +73,43 @@ describe("list", () => {
     const [header, row] = cli.stdout().trim().split("\n");
     expect(header).toMatch(/ID\s+NAME\s+TARGET ROLE\s+PARENT\s+CREATED/);
     expect(row).toMatch(/^1\s+Sample CV\s+-\s+-\s+\d{4}-\d{2}-\d{2}/);
+  });
+});
+
+describe("profile", () => {
+  it("fails clearly when there is no master profile yet", async () => {
+    const cli = harness(db);
+    expect(await cli.run({ kind: "profile-show" })).toBe(1);
+    expect(cli.stderr()).toContain("no master profile");
+    expect(cli.stderr()).toContain("yarn cv profile set");
+  });
+
+  it("sets the master profile from stdin and shows it back in the shape set takes", async () => {
+    const set = harness(db, JSON.stringify(sampleCv));
+    expect(await set.run({ kind: "profile-set" })).toBe(0);
+    const show = harness(db);
+    expect(await show.run({ kind: "profile-show" })).toBe(0);
+    expect(JSON.parse(show.stdout())).toEqual(getMasterProfile(db));
+  });
+
+  it("validates the profile like a version, storing nothing when it is invalid", async () => {
+    const cli = harness(db, JSON.stringify({ header: { name: "", title: "T", email: "nope" }, sections: [] }));
+    expect(await cli.run({ kind: "profile-set" })).toBe(1);
+    expect(cli.stderr()).toMatch(/header\.email: /);
+    expect(getMasterProfile(db)).toBeUndefined();
+  });
+
+  it("creates a version from the master profile without reading stdin, and explains when there is none", async () => {
+    const missing = harness(db);
+    expect(await missing.run({ kind: "create", name: "CV - Acme", fromProfile: true })).toBe(1);
+    expect(missing.stderr()).toContain("no master profile");
+
+    setMasterProfile(db, sampleCv);
+    const cli = harness(db);
+    expect(await cli.run({ kind: "create", name: "CV - Acme", fromProfile: true, targetRole: "AI Engineer" })).toBe(0);
+    const created = JSON.parse(cli.stdout());
+    expect(created).toMatchObject({ name: "CV - Acme", targetRole: "AI Engineer", parentId: null, fromMasterProfile: true });
+    expect(getCvVersion(db, created.id)!.cv).toEqual(getMasterProfile(db));
   });
 });
 
@@ -545,7 +593,7 @@ describe("help and usage errors", () => {
     const cli = harness(db, CV_RECORD_EXAMPLE);
     expect(await cli.run({ kind: "create", name: "From the help" })).toBe(0);
     const { id } = JSON.parse(cli.stdout());
-    expect(getCvVersion(db, id)!.cv.sections.map((s) => s.kind)).toEqual(["summary", "experience", "education", "projects", "skills"]);
+    expect(getCvVersion(db, id)!.cv.sections.map((s) => s.kind)).toEqual(["summary", "experience", "education", "projects", "skills", "list", "languages"]);
   });
 
   it("shows a cover letter example that cover-letter create accepts as is", async () => {
