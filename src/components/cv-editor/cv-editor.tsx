@@ -20,7 +20,8 @@ import { harvardMarkup } from "@/cv/harvard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EditorIssues, ItemControls, TextField, selectClassName } from "./fields";
+import { EditorIssues, ItemControls, TextField } from "./fields";
+import { SelectField } from "@/components/select-field";
 import { EditorLayout, PreviewPane, useEditorIssues, useLeaveWarning } from "./editor-layout";
 import { HeaderEditor, SectionBodyEditor } from "./sections";
 import { CreateFromProfileButton } from "@/components/create-from-profile-button";
@@ -253,18 +254,13 @@ export function CvEditor({ target, cv }: Props) {
           })}
 
           <div className="flex items-center gap-2">
-            <select
+            <SelectField
               aria-label="Kind of section to add"
-              className={`${selectClassName} w-40`}
+              className="w-40"
               value={newKind}
-              onChange={(event) => setNewKind(event.target.value as SectionKind)}
-            >
-              {(Object.keys(SECTION_LABELS) as SectionKind[]).map((kind) => (
-                <option key={kind} value={kind}>
-                  {SECTION_LABELS[kind]}
-                </option>
-              ))}
-            </select>
+              onValueChange={(kind) => setNewKind(kind as SectionKind)}
+              options={(Object.keys(SECTION_LABELS) as SectionKind[]).map((kind) => ({ value: kind, label: SECTION_LABELS[kind] }))}
+            />
             <Button type="button" variant="outline" onClick={() => setSections([...draft.sections, newSection(newKind)])}>
               Add section
             </Button>

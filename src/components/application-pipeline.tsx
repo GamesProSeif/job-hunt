@@ -19,7 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SelectField } from "@/components/select-field";
 import { Textarea } from "@/components/ui/textarea";
 
 function useFormState<Values>(action: (state: PipelineFormState<Values>, formData: FormData) => Promise<PipelineFormState<Values>>) {
@@ -72,13 +72,15 @@ export function StatusChangeForm({ applicationId, current, today }: StatusChange
       <input type="hidden" name="id" value={applicationId} />
       <div className="grid gap-1.5">
         <Label htmlFor="status-change-status">New status</Label>
-        <NativeSelect {...errorProps("status-change-status", errors.status)} name="status" defaultValue={values.status} className="w-40">
-          {RECORDABLE_STATUSES.map((status) => (
-            <NativeSelectOption key={status} value={status}>
-              {STATUS_LABELS[status]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <SelectField
+          {...errorProps("status-change-status", errors.status)}
+          // Remount when the shown value changes (the suggestion moves on after a save), since a form reset does not restore it.
+          key={values.status}
+          name="status"
+          defaultValue={values.status}
+          className="w-40"
+          options={RECORDABLE_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] }))}
+        />
         <FieldError id="status-change-status" error={errors.status} />
       </div>
       <div className="grid gap-1.5">

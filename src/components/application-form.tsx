@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SelectField } from "@/components/select-field";
 import { Textarea } from "@/components/ui/textarea";
 
 /** Channels suggested as you type, alongside those already used. */
@@ -95,14 +95,12 @@ export function ApplicationForm({ applicationId, initial, draft = false, cvVersi
           <Input {...fieldProps("postingUrl")} type="url" placeholder="https://" />
         </Field>
         <Field name="cvVersionId" label="CV version" error={errors.cvVersionId}>
-          <NativeSelect {...fieldProps("cvVersionId")} className="w-full">
-            <NativeSelectOption value="">None</NativeSelectOption>
-            {cvVersions.map((version) => (
-              <NativeSelectOption key={version.id} value={String(version.id)}>
-                {version.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <SelectField
+            {...fieldProps("cvVersionId")}
+            // Remount on a refused save, so it shows what was submitted (a form reset does not restore it).
+            key={values.cvVersionId}
+            options={[{ value: "", label: "None" }, ...cvVersions.map((version) => ({ value: String(version.id), label: version.name }))]}
+          />
         </Field>
       </div>
       <p className="text-sm text-muted-foreground">

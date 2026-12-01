@@ -22,7 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SelectField } from "@/components/select-field";
 import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
@@ -65,26 +65,27 @@ function Filters({ query, channels }: { query: ApplicationQuery; channels: strin
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="filter-channel">Channel</Label>
-        <NativeSelect id="filter-channel" name="channel" defaultValue={query.channel ?? ""} className="w-48">
-          <NativeSelectOption value="">All channels</NativeSelectOption>
-          {channels.map((channel) => (
-            <NativeSelectOption key={channel} value={channel}>
-              {channel}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <SelectField
+          id="filter-channel"
+          name="channel"
+          defaultValue={query.channel ?? ""}
+          className="w-48"
+          options={[{ value: "", label: "All channels" }, ...channels.map((channel) => ({ value: channel, label: channel }))]}
+        />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="filter-status">Status</Label>
-        <NativeSelect id="filter-status" name="status" defaultValue={query.draft ? "draft" : (query.status ?? "")} className="w-40">
-          <NativeSelectOption value="">All statuses</NativeSelectOption>
-          <NativeSelectOption value="draft">Draft</NativeSelectOption>
-          {APPLICATION_STATUSES.map((status) => (
-            <NativeSelectOption key={status} value={status}>
-              {STATUS_LABELS[status]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <SelectField
+          id="filter-status"
+          name="status"
+          defaultValue={query.draft ? "draft" : (query.status ?? "")}
+          className="w-40"
+          options={[
+            { value: "", label: "All statuses" },
+            { value: "draft", label: "Draft" },
+            ...APPLICATION_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
+          ]}
+        />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="filter-from">Applied from</Label>

@@ -20,7 +20,8 @@ import {
   type SkillGroupDraft,
 } from "@/cv/draft";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { AddButton, BulletsEditor, ListEditor, TextField, selectClassName } from "./fields";
+import { AddButton, BulletsEditor, ListEditor, TextField } from "./fields";
+import { SelectField } from "@/components/select-field";
 
 const HEADER_INPUTS: Record<keyof HeaderDraft, { label: string; type?: string; placeholder?: string }> = {
   name: { label: "Name" },
@@ -53,6 +54,7 @@ export function HeaderEditor({ header, onChange }: { header: HeaderDraft; onChan
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_OPTIONS = [{ value: "", label: "No month" }, ...MONTHS.map((month, i) => ({ value: String(i + 1), label: month }))];
 
 function DateFields({ label, path, date, onChange, children }: {
   label: string;
@@ -66,18 +68,11 @@ function DateFields({ label, path, date, onChange, children }: {
     <fieldset className="space-y-1.5">
       <legend className="text-sm font-medium">{label}</legend>
       <div className="flex items-start gap-2">
-        <Field className="w-24 shrink-0">
+        <Field className="w-28 shrink-0">
           <FieldLabel htmlFor={monthId} className="sr-only">
             {label} month
           </FieldLabel>
-          <select id={monthId} className={selectClassName} value={date.month} onChange={(e) => onChange({ ...date, month: e.target.value })}>
-            <option value="">No month</option>
-            {MONTHS.map((month, i) => (
-              <option key={month} value={String(i + 1)}>
-                {month}
-              </option>
-            ))}
-          </select>
+          <SelectField id={monthId} options={MONTH_OPTIONS} value={date.month} onValueChange={(month) => onChange({ ...date, month })} />
         </Field>
         <TextField
           label={`${label} year`}

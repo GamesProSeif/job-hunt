@@ -20,10 +20,6 @@ function useFieldIssues(path: string) {
   return { shown, touch: () => touch(path) };
 }
 
-/** Input styling for native `<select>`s. */
-export const selectClassName =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30";
-
 type TextFieldProps = {
   label: string;
   /** The field's path in the CV, e.g. `header.email`; its validation issues show under it. */

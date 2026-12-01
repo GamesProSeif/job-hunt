@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SelectField } from "@/components/select-field";
 import { Textarea } from "@/components/ui/textarea";
 
 type Props = { initial: PreferencesFormValues; cvVersions: { id: number; name: string }[] };
@@ -78,14 +78,15 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
         </div>
         <div className="grid content-start gap-1.5">
           <Label htmlFor="preferences-baseCvVersionId">Base CV</Label>
-          <NativeSelect {...fieldProps("baseCvVersionId")} className="w-full">
-            <NativeSelectOption value="">Newest version</NativeSelectOption>
-            {cvVersions.map((version) => (
-              <NativeSelectOption key={version.id} value={String(version.id)}>
-                {version.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <SelectField
+            {...fieldProps("baseCvVersionId")}
+            // Remount when the shown value changes, since a form reset does not restore it.
+            key={values.baseCvVersionId}
+            options={[
+              { value: "", label: "Newest version" },
+              ...cvVersions.map((version) => ({ value: String(version.id), label: version.name })),
+            ]}
+          />
           <FieldError name="baseCvVersionId" error={errors.baseCvVersionId} />
         </div>
       </div>
