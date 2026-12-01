@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { AtsReport } from "@/ats/check";
 import type { Keyword } from "@/ats/keywords";
+import { pageLimitProblem, pagesLabel } from "@/cv/page-limit";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,14 +42,15 @@ function KeywordList({ keywords, variant }: { keywords: Keyword[]; variant: "sec
 
 function Results({ report }: { report: AtsReport }) {
   const { structure, keywords } = report;
+  const pageProblem = pageLimitProblem(report.pageCount, report.pageLimit);
   return (
     <div className="space-y-4">
-      {structure.problems.length > 0 ? (
+      {!report.passed ? (
         <Alert variant="destructive">
-          <AlertTitle>An ATS will misread this CV</AlertTitle>
+          <AlertTitle>{structure.passed ? "Over the page limit" : "An ATS will misread this CV"}</AlertTitle>
           <AlertDescription>
             <ul className="list-disc pl-4">
-              {structure.problems.map((problem) => (
+              {report.problems.map((problem) => (
                 <li key={problem}>{problem}</li>
               ))}
             </ul>
@@ -82,6 +84,9 @@ function Results({ report }: { report: AtsReport }) {
         <Check label="No text lost" passed={structure.text.passed}>
           {structure.text.missing.length === 0 ? "All CV text is in the PDF" : `${structure.text.missing.length} pieces missing`}
         </Check>
+        <Check label="Within the page limit" passed={!pageProblem}>
+          {pageProblem ?? `${pagesLabel(report.pageCount)}; the limit is ${pagesLabel(report.pageLimit)}`}
+        </Check>
       </div>
 
       {keywords && (
@@ -104,7 +109,7 @@ function Results({ report }: { report: AtsReport }) {
       )}
 
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Text the ATS reads ({report.pageCount} {report.pageCount === 1 ? "page" : "pages"})</summary>
+        <summary className="cursor-pointer text-muted-foreground">Text the ATS reads ({pagesLabel(report.pageCount)})</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-md border bg-muted p-3 whitespace-pre-wrap">{report.text}</pre>
       </details>
     </div>

@@ -15,6 +15,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AtsCheckPanel } from "@/components/ats-check-panel";
 import { buttonVariants } from "@/components/ui/button";
 import { PencilIcon } from "lucide-react";
+import { getPageLimit } from "@/settings/page-limit";
 
 async function CvPreview({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -39,7 +40,7 @@ async function CvPreview({ params }: { params: Promise<{ id: string }> }) {
             </Link>
           )}
           <DuplicateVersionButton versionId={version.id} />
-          <ExportPdfButton versionId={version.id} fileName={cvPdfFileName(version)} />
+          <ExportPdfButton versionId={version.id} fileName={cvPdfFileName(version)} pageLimit={getPageLimit(getDb())} />
         </div>
       </div>
       {inUse ? (

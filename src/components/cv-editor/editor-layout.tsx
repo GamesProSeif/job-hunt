@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CvIssue } from "@/cv/schema";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { pagesLabel } from "@/cv/page-limit";
 import { LivePreview } from "./live-preview";
 
 /** While `dirty`, closing or reloading the tab asks first. */
@@ -91,27 +92,30 @@ export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading
 type PreviewPaneProps = {
   /** "CV", "Cover letter" */
   documentName: string;
-  /** What to do when the document runs past one page. */
+  /** The most pages the document may run to: the user's page limit for a CV, 1 for a cover letter (which has no page limit setting). */
+  pageBudget: number;
+  /** What to do when the document runs past its page budget. */
   overflowAdvice: string;
   markup: string;
   css?: string;
   fontCss: string;
 };
 
-/** The live preview with its estimated page count, warning when the document runs past one page. */
-export function PreviewPane({ documentName, overflowAdvice, markup, css, fontCss }: PreviewPaneProps) {
+/** The live preview with its estimated page count, warning when the document runs past its page budget. */
+export function PreviewPane({ documentName, pageBudget, overflowAdvice, markup, css, fontCss }: PreviewPaneProps) {
   const [pages, setPages] = useState<number | null>(null);
+  const over = pages !== null && pages > pageBudget;
   return (
     <>
       <div className="flex items-center justify-between">
         <h2 className="font-medium">Preview</h2>
         {pages !== null && (
-          <Badge variant={pages > 1 ? "destructive" : "secondary"} title="Estimated from the preview; the exported PDF gives the exact count">
-            about {pages} {pages === 1 ? "page" : "pages"}
+          <Badge variant={over ? "destructive" : "secondary"} title="Estimated from the preview; the exported PDF gives the exact count">
+            about {pagesLabel(pages)}
           </Badge>
         )}
       </div>
-      {pages !== null && pages > 1 && (
+      {over && (
         <Alert variant="destructive">
           <AlertTitle>
             {documentName} runs to about {pages} pages

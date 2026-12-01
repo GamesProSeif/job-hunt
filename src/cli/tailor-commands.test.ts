@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createSampleCvVersion, sampleCv } from "@/cv/test-fixtures";
+import { createSampleCvVersion, sampleCv, twoPageCv } from "@/cv/test-fixtures";
+import { setPageLimit } from "@/settings/page-limit";
 import { closePdfRenderer } from "@/cv/render-pdf";
 import { openDb, type Db } from "@/db/client";
 import { createCvVersion, getCvVersion, listCvVersions } from "@/cv/versions";
@@ -45,7 +46,16 @@ describe("tailor show", () => {
       application: { id, company: "Acme", position: "AI Engineer", jobDescription: JD },
       masterProfile: getMasterProfile(db),
       compareWith: { id: 1, name: "Sample CV", cv: getCvVersion(db, 1)!.cv },
+      pageLimit: 1,
     });
+  });
+
+  it("prints the page limit the tailored CV must fit", async () => {
+    setPageLimit(db, 2);
+    const { id } = createApplication(db, acme);
+    const cli = harness(db);
+    expect(await cli.run({ kind: "tailor-show", applicationId: id })).toBe(0);
+    expect(JSON.parse(cli.stdout()).pageLimit).toBe(2);
   });
 
   it("compares with the newest version when the application has none, or the version asked for", async () => {
@@ -188,6 +198,34 @@ describe("tailor check with no comparison version", () => {
     expect(report.after).toMatchObject({ versionId: null, passed: true, pageCount: 1 });
     expect(report).not.toHaveProperty("gained");
     expect(cli.stderr()).toBe("");
+  });
+});
+
+describe("tailoring against the page limit", () => {
+  it("tailor check fails and warns about a draft past the limit, and passes it within", async () => {
+    const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
+
+    const overLimit = harness(db, JSON.stringify(twoPageCv));
+    expect(await overLimit.run({ kind: "tailor-check", applicationId: id })).toBe(0);
+    expect(JSON.parse(overLimit.stdout()).after).toMatchObject({ passed: false, pageCount: 2, pageLimit: 1 });
+    expect(overLimit.stderr()).toBe("Warning: The CV runs to 2 pages; the page limit is 1 page.\n");
+
+    setPageLimit(db, 2);
+    const withinLimit = harness(db, JSON.stringify(twoPageCv));
+    expect(await withinLimit.run({ kind: "tailor-check", applicationId: id })).toBe(0);
+    expect(JSON.parse(withinLimit.stdout()).after).toMatchObject({ passed: true, pageCount: 2, pageLimit: 2 });
+    expect(withinLimit.stderr()).toBe("");
+  });
+
+  it("tailor save warns only past the limit", async () => {
+    const overLimit = harness(db, JSON.stringify(twoPageCv));
+    expect(await overLimit.run({ kind: "tailor-save", applicationId: createApplication(db, acme).id })).toBe(0);
+    expect(overLimit.stderr()).toBe("Warning: The CV runs to 2 pages; the page limit is 1 page.\n");
+
+    setPageLimit(db, 2);
+    const withinLimit = harness(db, JSON.stringify(twoPageCv));
+    expect(await withinLimit.run({ kind: "tailor-save", applicationId: createApplication(db, acme).id })).toBe(0);
+    expect(withinLimit.stderr()).toBe("");
   });
 });
 

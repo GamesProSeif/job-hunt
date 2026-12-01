@@ -5,6 +5,8 @@ import type { Keyword, KeywordReport } from "@/ats/keywords";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
 import { requireMasterProfile } from "@/cv/master-profile";
 import { parseCv, type Cv, type CvInput } from "@/cv/schema";
+import type { PageLimit } from "@/cv/page-limit";
+import { getPageLimit } from "@/settings/page-limit";
 import { createCvVersion, CvValidationError, getCvVersion, getNewestCvVersion, type CvVersion } from "@/cv/versions";
 
 /**
@@ -16,6 +18,8 @@ export type TailoringContext = {
   masterProfile: Cv;
   /** The version asked for, else the application's CV version, else the newest version; null when there is none. */
   compareWith: CvVersion | null;
+  /** The user's page limit, which the tailored CV must fit within. */
+  pageLimit: PageLimit;
 };
 
 /** The application has no job description to tailor against. */
@@ -36,11 +40,12 @@ export function getTailoringContext(db: Db, applicationId: number, compareWithId
   if (!application) throw new ApplicationNotFoundError(applicationId);
   if (!application.jobDescription.trim()) throw new NoJobDescriptionError(applicationId);
   const masterProfile = requireMasterProfile(db);
+  const pageLimit = getPageLimit(db);
   const id = compareWithId ?? application.cvVersionId;
-  if (id === null) return { application, masterProfile, compareWith: getNewestCvVersion(db) ?? null };
+  if (id === null) return { application, masterProfile, compareWith: getNewestCvVersion(db) ?? null, pageLimit };
   const compareWith = getCvVersion(db, id);
   if (!compareWith) throw new CvVersionNotFoundError(id);
-  return { application, masterProfile, compareWith };
+  return { application, masterProfile, compareWith, pageLimit };
 }
 
 /** A tailored CV to store for an application; the name defaults to "<company> - <position>", the role to the position. */
@@ -86,8 +91,8 @@ export type TailoringAtsReport =
     }
   | { before: null; after: AtsSnapshot };
 
-async function snapshot(cv: Cv, versionId: number | null, jobDescription: string): Promise<AtsSnapshot> {
-  const { text, keywords, ...report } = await checkCv(cv, jobDescription);
+async function snapshot(cv: Cv, versionId: number | null, context: TailoringContext): Promise<AtsSnapshot> {
+  const { text, keywords, ...report } = await checkCv(cv, context.pageLimit, context.application.jobDescription);
   void text;
   if (!keywords) throw new Error("A tailoring context always has a job description; see getTailoringContext.");
   return { ...report, versionId, keywords };
@@ -98,10 +103,9 @@ export async function compareAts(
   context: TailoringContext,
   tailored: { cv: Cv; versionId: number | null },
 ): Promise<TailoringAtsReport> {
-  const { jobDescription } = context.application;
-  const after = await snapshot(tailored.cv, tailored.versionId, jobDescription);
+  const after = await snapshot(tailored.cv, tailored.versionId, context);
   if (!context.compareWith) return { before: null, after };
-  const before = await snapshot(context.compareWith.cv, context.compareWith.id, jobDescription);
+  const before = await snapshot(context.compareWith.cv, context.compareWith.id, context);
   const terms = (keywords: Keyword[]) => new Set(keywords.map((k) => k.term));
   const matchedBefore = terms(before.keywords.matched);
   const matchedAfter = terms(after.keywords.matched);

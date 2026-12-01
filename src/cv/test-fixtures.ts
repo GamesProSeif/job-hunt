@@ -118,3 +118,59 @@ export const sampleCv: CvInput = {
 export function createSampleCvVersion(db: Db): CvVersion {
   return createCvVersion(db, { name: "Sample CV", cv: sampleCv });
 }
+
+type Section = CvInput["sections"][number];
+type ExperienceEntry = Extract<Section, { kind: "experience" }>["entries"][number];
+
+/** An older job with four bullets, to pad a CV out. */
+function olderJob(organisation: string, title: string, from: number, to: number, extraBullets: string[] = []): ExperienceEntry {
+  return {
+    organisation,
+    location: "Springfield, USA",
+    title,
+    start: { year: from, month: 1 },
+    end: { year: to, month: 1 },
+    bullets: [
+      `Owned the ${organisation} reporting service end to end, from schema design to on-call`,
+      "Moved the nightly batch jobs to an event-driven pipeline, cutting data delays from hours to minutes",
+      "Wrote the team's testing guide and raised integration coverage across the main services",
+      "Worked with product and support to triage customer issues and ship fixes within the week",
+      ...extraBullets,
+    ],
+  };
+}
+
+/**
+ * A made-up person's long CV that renders to exactly two pages: the sample CV with four older jobs, certifications
+ * and languages. Sized so page 1 ends just before the Projects heading, with room for that heading and the first line
+ * of its first entry: without the Harvard style's keep-together rules the heading would be left alone at the bottom
+ * of page 1, or the entry split across the pages (see the page-break tests in export.test.ts).
+ */
+export const twoPageCv: CvInput = {
+  ...sampleCv,
+  sections: [
+    ...sampleCv.sections.map((section): Section =>
+      section.kind === "experience"
+        ? {
+            ...section,
+            entries: [
+              ...section.entries,
+              olderJob("Umbrella Labs", "Staff Engineer", 2018, 2020, ["Ran the hiring loop for the platform team"]),
+              olderJob("Vandelay Industries", "Software Engineer", 2016, 2018),
+              olderJob("Stark Logistics", "Junior Developer", 2014, 2016),
+              olderJob("Wayne Analytics", "Data Engineer Intern", 2013, 2014),
+            ],
+          }
+        : section,
+    ),
+    {
+      kind: "list",
+      heading: "Certifications",
+      entries: [
+        { title: "AWS Certified Developer", subtitle: "Amazon Web Services", start: { year: 2024, month: 3 }, bullets: [] },
+        { title: "Certified Kubernetes Application Developer", subtitle: "The Linux Foundation", start: { year: 2023, month: 6 }, bullets: [] },
+      ],
+    },
+    { kind: "languages", entries: [{ language: "English", proficiency: "Native" }, { language: "Spanish", proficiency: "B2" }] },
+  ],
+};

@@ -17,6 +17,7 @@ import {
 } from "@/cv/draft";
 import type { Cv, CvIssue } from "@/cv/schema";
 import { harvardMarkup } from "@/cv/harvard";
+import { pagesLabel, type PageLimit } from "@/cv/page-limit";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,10 +28,13 @@ import { HeaderEditor, SectionBodyEditor } from "./sections";
 import { CreateFromProfileButton } from "@/components/create-from-profile-button";
 
 /**
- * What the editor edits: a CV version, previewed in the Harvard style with `fontCss`, or the master profile, which is a
- * store of data rather than a CV, so it has no preview (and a null `cv` until it is first saved).
+ * What the editor edits: a CV version, previewed in the Harvard style with `fontCss` and judged against the user's
+ * `pageLimit`, or the master profile, which is a store of data rather than a CV, so it has no preview and no page limit
+ * (and a null `cv` until it is first saved).
  */
-export type CvEditorTarget = { kind: "version"; id: number; name: string; fontCss: string } | { kind: "master-profile" };
+export type CvEditorTarget =
+  | { kind: "version"; id: number; name: string; fontCss: string; pageLimit: PageLimit }
+  | { kind: "master-profile" };
 
 type Props = { target: CvEditorTarget; cv: Cv | null };
 
@@ -72,7 +76,7 @@ type Restored = { savedChangedSince: boolean };
 
 /**
  * Edits a CV version's or the master profile's content field by field. A version gets a live Harvard-style preview
- * that warns past one page; the master profile is never rendered, so it has none. Unsaved changes are kept in this
+ * that warns past the page limit; the master profile is never rendered, so it has none. Unsaved changes are kept in this
  * browser and restored on the next visit, and leaving the page asks first.
  */
 export function CvEditor({ target, cv }: Props) {
@@ -203,7 +207,7 @@ export function CvEditor({ target, cv }: Props) {
             <SaveResult result={result} draft={draft} liveIssues={check.issues} />
           </>
         }
-        preview={target.kind === "version" && <CvPreview cv={check.cv} fontCss={target.fontCss} />}
+        preview={target.kind === "version" && <CvPreview cv={check.cv} fontCss={target.fontCss} pageLimit={target.pageLimit} />}
       >
         <form
           id="cv-editor"
@@ -272,11 +276,17 @@ export function CvEditor({ target, cv }: Props) {
 }
 
 /** A version's live preview, re-rendered as the draft changes (deferred, so typing stays responsive). */
-function CvPreview({ cv, fontCss }: { cv: Cv; fontCss: string }) {
+function CvPreview({ cv, fontCss, pageLimit }: { cv: Cv; fontCss: string; pageLimit: PageLimit }) {
   const deferred = useDeferredValue(cv);
   const markup = useMemo(() => harvardMarkup(deferred), [deferred]);
   return (
-    <PreviewPane documentName="CV" overflowAdvice="Aim for one page: tighten bullets or drop older entries." markup={markup} fontCss={fontCss} />
+    <PreviewPane
+      documentName="CV"
+      pageBudget={pageLimit}
+      overflowAdvice={`Keep it to ${pagesLabel(pageLimit)}, the page limit: tighten bullets or drop older entries.`}
+      markup={markup}
+      fontCss={fontCss}
+    />
   );
 }
 

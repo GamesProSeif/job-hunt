@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { pageLimitProblem, pagesLabel, type PageLimit } from "@/cv/page-limit";
 
 type ExportState =
   | { status: "idle" }
@@ -11,9 +12,10 @@ type ExportState =
   | { status: "done"; pageCount: number }
   | { status: "error"; message: string };
 
-/** Downloads the version's PDF and reports its page count, warning when it runs past one page. */
-export function ExportPdfButton({ versionId, fileName }: { versionId: number; fileName: string }) {
+/** Downloads the version's PDF and reports its page count, warning when it runs past the user's page limit. */
+export function ExportPdfButton({ versionId, fileName, pageLimit }: { versionId: number; fileName: string; pageLimit: PageLimit }) {
   const [state, setState] = useState<ExportState>({ status: "idle" });
+  const pageProblem = state.status === "done" ? pageLimitProblem(state.pageCount, pageLimit) : null;
 
   async function exportPdf() {
     setState({ status: "exporting" });
@@ -35,18 +37,16 @@ export function ExportPdfButton({ versionId, fileName }: { versionId: number; fi
     <div className="flex max-w-sm flex-col items-end gap-2">
       <div className="flex items-center gap-2">
         {state.status === "done" && (
-          <Badge variant={state.pageCount > 1 ? "destructive" : "secondary"}>
-            {state.pageCount} {state.pageCount === 1 ? "page" : "pages"}
-          </Badge>
+          <Badge variant={pageProblem ? "destructive" : "secondary"}>{pagesLabel(state.pageCount)}</Badge>
         )}
         <Button onClick={exportPdf} disabled={state.status === "exporting"}>
           {state.status === "exporting" ? "Exporting…" : "Export PDF"}
         </Button>
       </div>
-      {state.status === "done" && state.pageCount > 1 && (
+      {pageProblem && (
         <Alert variant="destructive">
-          <AlertTitle>CV runs to {state.pageCount} pages</AlertTitle>
-          <AlertDescription>Trim it to fit on one page before sending it.</AlertDescription>
+          <AlertTitle>Over the page limit</AlertTitle>
+          <AlertDescription>{pageProblem} Trim it to fit before sending it.</AlertDescription>
         </Alert>
       )}
       {state.status === "error" && (

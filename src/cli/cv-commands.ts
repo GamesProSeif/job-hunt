@@ -3,6 +3,8 @@ import type { Db } from "@/db/client";
 import { renderCvHtml } from "@/cv/render-html";
 import { renderPdf } from "@/cv/render-pdf";
 import { checkCv } from "@/ats/check";
+import { pageLimitProblem, pagesLabel, type PageLimit } from "@/cv/page-limit";
+import { getPageLimit } from "@/settings/page-limit";
 import {
   createCvVersion,
   cvPdfFileName,
@@ -124,6 +126,10 @@ The master profile is the person's complete record in the same shape, with
 no page limit: one per install, edited in place, never sent. Every tailored
 CV version is cut down from it.
 
+A CV version may run to at most the page limit: 1 or 2 pages, set in the app
+under Settings (/settings). \`pdf\`, \`ats\` and \`tailor\` judge page counts
+against it, and \`tailor show\` prints it as "pageLimit".
+
 Commands:
   create --name <name> [--parent <id>] [--target-role <role>] [--file <file>]
   create --name <name> --from-profile [--target-role <role>]
@@ -151,7 +157,8 @@ Commands:
 
   pdf <id> [--out <file>]
       Render the version to a PDF (default "<name> - <version>.pdf" in the
-      current directory) and report the page count; warns past one page.
+      current directory) and report the page count; warns past the page
+      limit.
 
   ats <id> [--job <file> | --job -]
       Check how the version's PDF reads to an applicant tracking system and
@@ -160,8 +167,10 @@ Commands:
       contact detail detectable, dates in one format ("Sep 2022 – Present"),
       and no text lost. With --job, also score keyword coverage (skills,
       tools, role terms) against a job description read from <file>, or from
-      stdin with "-". Exits 0 whenever the check ran: read "passed".
-      Output: { passed, pageCount,
+      stdin with "-". Also fails when the PDF runs past the page limit.
+      Exits 0 whenever the check ran: read "passed".
+      Output: { passed, pageCount, pageLimit,
+                problems (one line per failed check, page limit included),
                 structure: { passed, sections, contact, dates, text,
                              problems (one line per failed check) },
                 keywords: { score (0-100), matched, missing } or null,
@@ -245,7 +254,8 @@ Commands:
         masterProfile: <CV record>,
         compareWith: { id, name, targetRole, parentId, fromMasterProfile,
                        cv, createdAt } or null,
-        aiAts }. The comparison version is --from, else the application's
+        aiAts, pageLimit (the most pages the tailored CV may run to) }.
+      The comparison version is --from, else the application's
       CV version, else the newest version; null when there is none. Fails
       when there is no master profile.
 
@@ -253,8 +263,8 @@ Commands:
       Run the rule-based ATS check on a draft CV record from stdin (or
       <file>) and on the comparison version, against the job description,
       without saving anything. Prints { before, after, gained, lost }:
-      before and after are { versionId, passed, pageCount, structure,
-      keywords } (versionId is null for the draft), gained and lost the
+      before and after are { versionId, passed, pageCount, pageLimit,
+      problems, structure, keywords } (versionId is null for the draft), gained and lost the
       keywords the draft matches that the comparison version did not, and
       the reverse. With no comparison version it prints
       { before: null, after }.
@@ -268,7 +278,7 @@ Commands:
       position. Notes on stderr when it replaces the application's CV
       version (which stays locked, unless the application is a draft:
       a draft locks only the version it uses when it is submitted). Prints { version, application, ats } where ats is the
-      before/after report \`tailor check\` prints; warns past one page.
+      before/after report \`tailor check\` prints; warns past the page limit.
 
   tailor ai-ats <application id> [--version <id>] [--file <file>]
       Store Claude's AI ATS check of the application's CV version (or
@@ -323,7 +333,8 @@ yarn -s cv cover-letter pdf <id>
 Tailoring a CV for application <id> follows the project skill in
 .claude/skills/tailor-cv/SKILL.md: \`tailor show <id>\`, find what the
 master profile lacks and ask every question once, before drafting; write the
-tailored record (truthful, one page), iterate with \`tailor check <id>\`,
+tailored record (truthful, within the page limit), iterate with
+\`tailor check <id>\`,
 then \`tailor save <id>\` and \`tailor ai-ats <id>\`.
 
 The cover letter:
@@ -440,8 +451,10 @@ function json(value: unknown): string {
   return JSON.stringify(value, null, 2) + "\n";
 }
 
-function warnPastOnePage(io: CvCliIo, pageCount: number): void {
-  if (pageCount > 1) io.stderr(`Warning: the CV runs to ${pageCount} pages; aim for one.\n`);
+/** Warn on stderr when a CV runs past the user's page limit. */
+function warnPastPageLimit(io: CvCliIo, pageCount: number, pageLimit: PageLimit): void {
+  const problem = pageLimitProblem(pageCount, pageLimit);
+  if (problem) io.stderr(`Warning: ${problem}\n`);
 }
 
 async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
@@ -509,14 +522,14 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       const out = command.out ?? cvPdfFileName(version);
       const { pdf, pageCount } = await renderPdf(renderCvHtml(version.cv));
       await writeOutput(out, pdf);
-      io.stdout(`Wrote ${out} (${pageCount} ${pageCount === 1 ? "page" : "pages"})\n`);
-      warnPastOnePage(io, pageCount);
+      io.stdout(`Wrote ${out} (${pagesLabel(pageCount)})\n`);
+      warnPastPageLimit(io, pageCount, getPageLimit(io.db));
       return 0;
     }
     case "ats": {
       const { cv } = requireVersion(io.db, command.id);
       const jobDescription = command.job === undefined ? undefined : await readJobDescription(command.job, io);
-      io.stdout(json(await checkCv(cv, jobDescription)));
+      io.stdout(json(await checkCv(cv, getPageLimit(io.db), jobDescription)));
       return 0;
     }
     case "application-create": {
@@ -608,10 +621,10 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       return 0;
     }
     case "tailor-show": {
-      const { application, masterProfile, compareWith } = getTailoringContext(io.db, command.applicationId, command.fromId);
+      const { application, masterProfile, compareWith, pageLimit } = getTailoringContext(io.db, command.applicationId, command.fromId);
       const { id, company, position, postingUrl, jobDescription } = application;
       const aiAts = getLatestAiAtsCheck(io.db, id) ?? null;
-      io.stdout(json({ application: { id, company, position, postingUrl, jobDescription }, masterProfile, compareWith, aiAts }));
+      io.stdout(json({ application: { id, company, position, postingUrl, jobDescription }, masterProfile, compareWith, aiAts, pageLimit }));
       return 0;
     }
     case "tailor-check": {
@@ -619,7 +632,7 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
       const draft = await readJson(command.file, io, "CV");
       const ats = await checkTailoredDraft(context, draft as CvInput); // unchecked JSON: checkTailoredDraft validates it
       io.stdout(json(ats));
-      warnPastOnePage(io, ats.after.pageCount);
+      warnPastPageLimit(io, ats.after.pageCount, context.pageLimit);
       return 0;
     }
     case "tailor-save": {
@@ -635,7 +648,7 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
         const locked = context.application.draft ? "" : ` Version ${replaced.id} stays locked.`;
         io.stderr(`Note: application ${command.applicationId} used CV version ${replaced.id} (${replaced.name}); it now uses ${version.id}.${locked}\n`);
       }
-      warnPastOnePage(io, ats.after.pageCount);
+      warnPastPageLimit(io, ats.after.pageCount, context.pageLimit);
       return 0;
     }
     case "tailor-ai-ats": {

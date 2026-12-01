@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createSampleCvVersion, sampleCv } from "@/cv/test-fixtures";
+import { createSampleCvVersion, sampleCv, twoPageCv } from "@/cv/test-fixtures";
+import { setPageLimit } from "@/settings/page-limit";
 import { getDocumentProxy } from "unpdf";
 import { closePdfRenderer } from "@/cv/render-pdf";
 import fs from "node:fs";
@@ -207,27 +208,20 @@ describe("pdf", () => {
     expect(cli.stderr()).toBe("");
   });
 
-  it("warns when the CV runs past one page", async () => {
-    const long = createCvVersion(db, {
-      name: "Long",
-      cv: {
-        header: { name: "Long Person", title: "Engineer", email: "long@example.com" },
-        sections: [
-          {
-            kind: "experience",
-            entries: Array.from({ length: 30 }, (_, i) => ({
-              organisation: `Company ${i}`,
-              title: "Engineer",
-              bullets: ["Did a thing", "Did another thing", "And one more"],
-            })),
-          },
-        ],
-      },
-    });
+  it("warns only when the CV runs past the page limit, naming the limit", async () => {
+    const long = createCvVersion(db, { name: "Long", cv: twoPageCv });
     const file = path.join(tempDir(), "long.pdf");
-    const cli = harness(db);
-    expect(await cli.run({ kind: "pdf", id: long.id, out: file })).toBe(0);
-    expect(cli.stderr()).toMatch(/Warning: .*\d+ pages/);
+
+    const withinLimit = harness(db);
+    setPageLimit(db, 2);
+    expect(await withinLimit.run({ kind: "pdf", id: long.id, out: file })).toBe(0);
+    expect(withinLimit.stdout()).toContain("(2 pages)");
+    expect(withinLimit.stderr()).toBe("");
+
+    const overLimit = harness(db);
+    setPageLimit(db, 1);
+    expect(await overLimit.run({ kind: "pdf", id: long.id, out: file })).toBe(0);
+    expect(overLimit.stderr()).toBe("Warning: The CV runs to 2 pages; the page limit is 1 page.\n");
   });
 });
 
@@ -238,9 +232,22 @@ describe("ats", () => {
     const cli = harness(db);
     expect(await cli.run({ kind: "ats", id: 1 })).toBe(0);
     const report = JSON.parse(cli.stdout());
-    expect(report).toMatchObject({ passed: true, pageCount: 1, keywords: null, structure: { problems: [] } });
+    expect(report).toMatchObject({ passed: true, pageCount: 1, pageLimit: 1, problems: [], keywords: null, structure: { problems: [] } });
     expect(report.structure.sections.found).toEqual(["Summary", "Experience", "Education", "Projects", "Skills"]);
     expect(cli.stderr()).toBe("");
+  });
+
+  it("fails a CV past the user's page limit and passes it within", async () => {
+    const long = createCvVersion(db, { name: "Long", cv: twoPageCv });
+
+    const overLimit = harness(db);
+    expect(await overLimit.run({ kind: "ats", id: long.id })).toBe(0);
+    expect(JSON.parse(overLimit.stdout())).toMatchObject({ passed: false, pageCount: 2, pageLimit: 1 });
+
+    setPageLimit(db, 2);
+    const withinLimit = harness(db);
+    expect(await withinLimit.run({ kind: "ats", id: long.id })).toBe(0);
+    expect(JSON.parse(withinLimit.stdout())).toMatchObject({ passed: true, pageCount: 2, pageLimit: 2, problems: [] });
   });
 
   it("scores keywords against a job description piped on stdin", async () => {

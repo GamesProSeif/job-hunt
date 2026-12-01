@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSampleCvVersion } from "@/cv/test-fixtures";
+import { createSampleCvVersion, twoPageCv } from "@/cv/test-fixtures";
 import { extractText, getDocumentProxy } from "unpdf";
 import { openDb } from "@/db/client";
 import { renderCvHtml } from "./render-html";
 import { closePdfRenderer, renderPdf } from "./render-pdf";
-import type { Cv } from "./schema";
+import { cvSchema, type Cv } from "./schema";
 
 async function pdfText(pdf: Uint8Array): Promise<string> {
   const doc = await getDocumentProxy(new Uint8Array(pdf));
@@ -95,6 +95,66 @@ describe("page count", () => {
     };
     const { pageCount } = await renderPdf(renderCvHtml(longCv));
     expect(pageCount).toBeGreaterThan(1);
+  });
+});
+
+/** Each page's lines of text, as an ATS reads them from the PDF. */
+async function pageLines(pdf: Uint8Array): Promise<string[][]> {
+  const doc = await getDocumentProxy(new Uint8Array(pdf));
+  const { text } = await extractText(doc, { mergePages: false });
+  return text.map((page) => page.split("\n").map((line) => line.trim()).filter(Boolean));
+}
+
+/** The first line each entry of `cv` renders to starts with this: the organisation, project name or list title. */
+function entryOpenings(cv: Cv): string[] {
+  return cv.sections.flatMap((section) => {
+    switch (section.kind) {
+      case "experience":
+      case "education":
+        return section.entries.map((e) => e.organisation);
+      case "projects":
+        return section.entries.map((e) => e.name);
+      case "list":
+        return section.entries.map((e) => e.title);
+      default:
+        return [];
+    }
+  });
+}
+
+/** Where a page break leaves a section heading alone at the bottom of a page, or splits an entry across two pages. */
+function pageBreakFaults(cv: Cv, pages: string[][]): string[] {
+  const headings = new Set(cv.sections.map((s) => s.heading));
+  const openings = entryOpenings(cv);
+  const faults: string[] = [];
+  for (let i = 0; i + 1 < pages.length; i++) {
+    const last = pages[i].at(-1)!;
+    const first = pages[i + 1][0];
+    if (headings.has(last)) faults.push(`"${last}" is the last line of page ${i + 1}`);
+    if (!headings.has(first) && !openings.some((opening) => first.startsWith(opening))) {
+      faults.push(`page ${i + 2} starts mid-entry: "${first}"`);
+    }
+  }
+  return faults;
+}
+
+describe("a two-page CV", () => {
+  afterAll(closePdfRenderer);
+  const cv = cvSchema.parse(twoPageCv);
+
+  it("keeps each section heading with its content and each entry on one page", async () => {
+    const { pdf, pageCount } = await renderPdf(renderCvHtml(cv));
+    expect(pageCount).toBe(2);
+    expect(pageBreakFaults(cv, await pageLines(pdf))).toEqual([]);
+  });
+
+  // These guard the fixture: if its page break drifted somewhere harmless, the test above would pass vacuously.
+  it.each([
+    ["break-after: avoid", '"Projects" is the last line of page 1'],
+    ["break-inside: avoid", 'page 2 starts mid-entry: "• A meal planning web app with shopping lists, built with Next.js and SQLite"'],
+  ])("would break badly without the Harvard style's %s", async (rule, fault) => {
+    const { pdf } = await renderPdf(renderCvHtml(cv).replaceAll(rule, ""));
+    expect(pageBreakFaults(cv, await pageLines(pdf))).toEqual([fault]);
   });
 });
 

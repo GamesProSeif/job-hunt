@@ -21,13 +21,13 @@ You need an application id. If you only have a company or role, find it with `ya
 
 A requirement the master profile does not show stays missing unless the candidate grounds it by answering a question in step 3. Their answer is then a fact you may use, exactly as they gave it, and nothing beyond it. The header's contact details and every date stay exactly as in the master profile.
 
-**One page.** The tailored CV renders to exactly one page. The master profile has no page limit, so expect to leave most of it out: keep the most relevant bullets, entries and skills, and keep its section headings.
+**Within the page limit.** The tailored CV renders to no more pages than the candidate's **page limit** (1 or 2, set in the app under Settings). `tailor show` prints it as `pageLimit`; `tailor check` and `tailor save` report it in `after.pageLimit` and warn past it. Never change the limit yourself. The master profile has no page limit, so expect to leave most of it out: keep the most relevant bullets, entries and skills, and keep its section headings.
 
 ## Steps
 
 Ask the candidate questions **once, before the first draft** (step 3), and never again after it. Every draft, check and save after that works only from the master profile and those answers. Asking, drafting, then asking more wastes the candidate's time and redoes the draft.
 
-1. **Read.** `yarn -s cv tailor show <id>` prints the job description, the master profile (`masterProfile`), the comparison version (`compareWith`: the application's CV version, else the newest; `--from <id>` picks another; null when there is no version yet) and any earlier AI ATS check. If it fails because there is no master profile, stop and ask the candidate to fill it in at `/profile` in the app. Done when you have written down the job's requirements: must-haves, nice-to-haves, tools, and the role title.
+1. **Read.** `yarn -s cv tailor show <id>` prints the job description, the master profile (`masterProfile`), the comparison version (`compareWith`: the application's CV version, else the newest; `--from <id>` picks another; null when there is no version yet), any earlier AI ATS check and the page limit (`pageLimit`). If it fails because there is no master profile, stop and ask the candidate to fill it in at `/profile` in the app. Done when you have written down the job's requirements: must-haves, nice-to-haves, tools, and the role title.
 
 2. **Find the gaps.** Before writing anything, see what the master profile already covers:
    - Rule-based keywords: when there is a comparison version, run `yarn -s cv ats <compareWith id> --job -` with the job description on stdin; `keywords.missing` lists the fixed-list keywords that CV lacks. Look for each in the master profile: many will be there, just cut from that CV. (The master profile itself is never ATS-checked.)
@@ -51,7 +51,7 @@ Ask the candidate questions **once, before the first draft** (step 3), and never
 4. **Draft.** Write the tailored record to the draft file, starting from `masterProfile`, using only the four moves plus the facts from step 3's answers, placed where the candidate said they belong. Done when every covered, coverable and answered requirement leads its section, in the job description's words.
 
 5. **Check and iterate.** `yarn -s cv tailor check <id> --file <draft>` compares the draft with the comparison version on the rule-based ATS check, saving nothing (with no comparison version, `before` is null and it checks the draft alone). Iterating means rewording, reordering and trimming; it never reopens questions. A keyword still missing now goes in the step 8 report. Repeat steps 4 and 5 until all of these hold:
-   - `after.pageCount` is 1 and `after.passed` is true;
+   - `after.passed` is true, which needs `after.pageCount` to be at most `after.pageLimit` (`after.problems` says why it failed);
    - every keyword in `lost` (when there is a comparison version) was dropped on purpose;
    - every keyword in `after.keywords.missing` is a gap the answers did not ground, or one you have now rephrased in.
 
@@ -62,7 +62,7 @@ Ask the candidate questions **once, before the first draft** (step 3), and never
 8. **Report.** Tell the user, keeping the two checks apart:
    - the rule-based keyword score before → after, with `gained` and `lost` (or the score alone, with no comparison version);
    - the AI ATS check's matched and missing requirements (it has no score);
-   - the page count, the new version's id and name, and the main changes you made;
+   - the page count against the page limit, the new version's id and name, and the main changes you made;
    - the facts their answers added that the master profile does not have yet, so they can add them to it (at `/profile`) for next time;
    - for a draft application, that it stays a draft until they send it and mark it as submitted (on its page, or `yarn -s cv application submit <id>`).
 

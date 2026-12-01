@@ -7,6 +7,7 @@ import { findCvVersion } from "@/cv/versions";
 import { isCvVersionInUse } from "@/cv/manage-versions";
 import { carlitoFontCss } from "@/cv/render-html";
 import { CvEditor } from "@/components/cv-editor";
+import { getPageLimit } from "@/settings/page-limit";
 
 async function Editor({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -18,7 +19,7 @@ async function Editor({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <main>
-      <CvEditor target={{ kind: "version", id: version.id, name: version.name, fontCss: carlitoFontCss() }} cv={version.cv} />
+      <CvEditor target={{ kind: "version", id: version.id, name: version.name, fontCss: carlitoFontCss(), pageLimit: getPageLimit(getDb()) }} cv={version.cv} />
     </main>
   );
 }

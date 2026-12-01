@@ -1,9 +1,10 @@
 import { getDb } from "@/db/client";
 import { findCvVersion } from "@/cv/versions";
 import { checkCv } from "@/ats/check";
+import { getPageLimit } from "@/settings/page-limit";
 
 /**
- * Run the ATS check on the CV version's PDF. Body: `{ "jobDescription"?: string }`.
+ * Run the ATS check on the CV version's PDF, against the user's page limit. Body: `{ "jobDescription"?: string }`.
  * Responds with the `AtsReport` as JSON (the same report `yarn cv ats` prints).
  */
 export async function POST(request: Request, ctx: RouteContext<"/cv/[id]/ats">) {
@@ -21,5 +22,5 @@ export async function POST(request: Request, ctx: RouteContext<"/cv/[id]/ats">) 
     typeof body === "object" && body !== null && "jobDescription" in body && typeof body.jobDescription === "string"
       ? body.jobDescription
       : undefined;
-  return Response.json(await checkCv(version.cv, jobDescription), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await checkCv(version.cv, getPageLimit(getDb()), jobDescription), { headers: { "Cache-Control": "no-store" } });
 }

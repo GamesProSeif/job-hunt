@@ -11,7 +11,7 @@ yarn dev         # creates/migrates the database (empty on first run), starts ht
 
 The **master profile** (`/profile`) is your complete record: every role, project, bullet and skill, with no page limit. It is a store of your data, not a CV: edited in place with the CV editor fields, never sent, and with no preview, PDF or ATS check. **New CV version from profile** copies it into a new CV version for you to cut down; the CV versions page shows such versions' parent as "Master profile". Besides summary, experience, education, projects and skills, a CV can have **list** sections (a heading of your choice over titled entries with an optional subtitle, date and bullets: certifications, awards, volunteering, ...) and a **languages** section.
 
-Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past one page. The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
+Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past the page limit (1 or 2 pages, set under **Settings**). The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
 
 Below the preview, the **ATS check** reads the text back out of the version's PDF the way an applicant tracking system would and checks that every section heading comes out in order, the name and contact details are detectable, dates use one format, and no text is lost. Paste a job description to also get a keyword coverage score with matched and missing keywords (skills, tools, role terms). The same check is served at `POST /cv/<id>/ats` with `{ "jobDescription": "..." }`.
 
@@ -105,7 +105,7 @@ yarn -s cv application due      # follow-ups due today or overdue, each marked "
 
 ### Tailoring a CV for an application
 
-Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it to one page, and run both ATS checks. The commands it uses:
+Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it within the page limit, and run both ATS checks. The commands it uses:
 
 ```sh
 yarn -s cv tailor show 1                       # job description + master profile + comparison version (+ latest AI ATS check) in one call

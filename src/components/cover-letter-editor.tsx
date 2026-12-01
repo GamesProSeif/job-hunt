@@ -122,6 +122,7 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
         preview={
           <PreviewPane
             documentName="Cover letter"
+            pageBudget={1}
             overflowAdvice="Trim it to fit on one page."
             markup={previewMarkup}
             css={coverLetterCss}
