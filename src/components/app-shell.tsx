@@ -2,9 +2,26 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
-import { BarChart3Icon, BriefcaseIcon, FileTextIcon, MenuIcon, UserRoundIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, SunriseIcon, XIcon } from "lucide-react";
+import { BarChart3Icon, BriefcaseIcon, FileTextIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, SunriseIcon, UserRoundIcon } from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -31,176 +48,193 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The nav links; `pathname` marks the current one, and null marks none. */
-function NavLinks({ pathname, onNavigate }: { pathname: string | null; onNavigate?: () => void }) {
+/** The nav links; `pathname` marks the current one, and null marks none. On a phone, following a link closes the sheet. */
+function NavLinks({ pathname }: { pathname: string | null }) {
+  const { isMobile, setOpenMobile } = useSidebar();
   return (
-    <ul className="grid gap-0.5">
+    <SidebarMenu>
       {NAV.map(({ href, label, icon: Icon }) => {
         const active = pathname !== null && isActive(pathname, href);
         return (
-          <li key={href}>
-            <Link
-              href={href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex h-11 items-center gap-2.5 rounded-[10px] px-2.5 text-sm transition-colors lg:h-8",
-                active ? "bg-sidebar-accent text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
+          <SidebarMenuItem key={href}>
+            <SidebarMenuButton
+              render={<Link href={href} aria-current={active ? "page" : undefined} onClick={() => isMobile && setOpenMobile(false)} />}
+              isActive={active}
+              tooltip={label}
+              className={cn(!active && "text-muted-foreground")}
             >
-              <Icon className="size-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-              {label}
-            </Link>
-          </li>
+              <Icon strokeWidth={1.6} aria-hidden="true" />
+              <span>{label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         );
       })}
-    </ul>
+    </SidebarMenu>
   );
 }
 
-function ActiveNavLinks({ onNavigate }: { onNavigate?: () => void }) {
-  return <NavLinks pathname={usePathname()} onNavigate={onNavigate} />;
+function ActiveNavLinks() {
+  return <NavLinks pathname={usePathname()} />;
 }
 
 /**
  * The nav with the current page marked. Reading the URL suspends while prerendering a route whose params are only known
  * at request time (/applications/[id]), so only this part waits; meanwhile the same links show with none marked.
  */
-function NavList({ onNavigate }: { onNavigate?: () => void }) {
+function NavList() {
   return (
-    <Suspense fallback={<NavLinks pathname={null} onNavigate={onNavigate} />}>
-      <ActiveNavLinks onNavigate={onNavigate} />
+    <Suspense fallback={<NavLinks pathname={null} />}>
+      <ActiveNavLinks />
     </Suspense>
   );
 }
 
-/** The current screen's name for screen readers in the phone's top bar. */
+/** The current screen's name, in the top bar. */
 function CurrentScreenName() {
   const pathname = usePathname();
-  return <span className="sr-only">{NAV.find(({ href }) => isActive(pathname, href))?.label}</span>;
+  return <span className="truncate text-sm font-medium">{NAV.find(({ href }) => isActive(pathname, href))?.label}</span>;
 }
 
 const subscribeNothing = () => () => {};
 
-/** Light, dark or follow the system, as a three-way switch that shows the current choice. */
+const THEMES = [
+  { value: "light", label: "Light", icon: SunIcon },
+  { value: "dark", label: "Dark", icon: MoonIcon },
+  { value: "system", label: "System", icon: MonitorIcon },
+] as const;
+
+/**
+ * Light, dark or follow the system: a three-way switch that shows the current choice, or while the sidebar is collapsed
+ * to icons, one button that steps through them.
+ */
 function ThemeSwitch() {
   const { theme, setTheme } = useTheme();
   // The stored theme is only known in the browser; render no selection on the server.
   const mounted = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const options = [
-    { value: "light", label: "Light", icon: SunIcon },
-    { value: "dark", label: "Dark", icon: MoonIcon },
-    { value: "system", label: "System", icon: MonitorIcon },
-  ] as const;
+  const current = THEMES.find(({ value }) => mounted && theme === value) ?? THEMES[2];
+  const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
   return (
-    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-0.5 rounded-full bg-muted p-0.5">
-      {options.map(({ value, label, icon: Icon }) => {
-        const checked = mounted && theme === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            title={label}
-            onClick={() => setTheme(value)}
-            className={cn(
-              "flex h-9 items-center justify-center gap-1 rounded-full text-xs transition-colors lg:h-7",
-              checked ? "bg-raised text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.06)]" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Icon className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-            <span>{label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-0.5 rounded-full bg-muted p-0.5 group-data-[collapsible=icon]:hidden">
+        {THEMES.map(({ value, label, icon: Icon }) => {
+          const checked = mounted && theme === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              title={label}
+              onClick={() => setTheme(value)}
+              className={cn(
+                "flex h-9 items-center justify-center gap-1 rounded-full text-xs transition-colors md:h-7",
+                checked ? "bg-raised text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.06)]" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+        <SidebarMenuItem>
+          <SidebarMenuButton tooltip={`Theme: ${current.label} (switch to ${next.label.toLowerCase()})`} onClick={() => setTheme(next.value)}>
+            <current.icon strokeWidth={1.6} aria-hidden="true" />
+            <span>Theme: {current.label}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </>
   );
 }
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2 rounded-md px-2.5">
+    <Link href="/" className="flex min-w-0 items-center gap-2 rounded-md px-1.5">
       <Mark />
-      <span className="text-[15px] font-semibold tracking-tight">Job Hunt</span>
+      <span className="truncate text-[15px] font-semibold tracking-tight">Job Hunt</span>
     </Link>
   );
 }
 
+/** The sidebar's open state is kept in this cookie (the one `SidebarProvider` uses), so it survives reloads. */
+const SIDEBAR_COOKIE = "sidebar_state";
+const sidebarListeners = new Set<() => void>();
+
+function subscribeSidebarCookie(listener: () => void) {
+  sidebarListeners.add(listener);
+  return () => sidebarListeners.delete(listener);
+}
+
+function sidebarCookieOpen(): boolean {
+  return !document.cookie.split("; ").includes(`${SIDEBAR_COOKIE}=false`);
+}
+
 /**
- * The app's frame. Desktop: a labelled sidebar on the page ground with the mark, the nav and the theme switch, and the
- * canvas beside it. Below 768px the sidebar folds into a 48px top bar whose menu opens the nav as a full-screen sheet.
+ * Whether the desktop sidebar is open, restored from its cookie. It is read in the browser rather than in the root
+ * layout, because reading cookies there would keep every route from being prerendered; the server renders it open.
+ */
+function useSidebarOpen(): [boolean, (open: boolean) => void] {
+  const open = useSyncExternalStore(subscribeSidebarCookie, sidebarCookieOpen, () => true);
+  const setOpen = (next: boolean) => {
+    // The provider writes the same cookie too, but only after calling this, so write it first and re-read it.
+    document.cookie = `${SIDEBAR_COOKIE}=${next}; path=/; max-age=${60 * 60 * 24 * 7}`;
+    sidebarListeners.forEach((listener) => listener());
+  };
+  return [open, setOpen];
+}
+
+/**
+ * The app's frame: a collapsible sidebar with the mark, the nav and the theme switch, and the page beside it. On the
+ * desktop the sidebar collapses to icons (its button, the rail, or Ctrl/Cmd+B); below 768px it opens as a sheet from
+ * the top bar's menu button.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMenuOpen(false);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [menuOpen]);
-
+  const [open, onOpenChange] = useSidebarOpen();
   return (
-    <div className="flex min-h-dvh flex-col lg:flex-row">
-      <a href="#main" className="sr-only z-50 rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
-        Skip to content
-      </a>
+    <TooltipProvider>
+      <SidebarProvider open={open} onOpenChange={onOpenChange}>
+        <a href="#main" className="sr-only z-50 rounded-full bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
+          Skip to content
+        </a>
 
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-6 border-r border-border bg-sidebar px-2.5 py-6 lg:flex">
-        <Brand />
-        <nav aria-label="Main">
-          <NavList />
-        </nav>
-        <div className="mt-auto grid gap-2 px-1">
-          <ThemeSwitch />
-        </div>
-      </aside>
-
-      <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-border bg-background px-2 lg:hidden">
-        <Brand />
-        <Suspense fallback={null}>
-          <CurrentScreenName />
-        </Suspense>
-        <button
-          type="button"
-          onClick={() => setMenuOpen(true)}
-          aria-expanded={menuOpen}
-          aria-controls="mobile-menu"
-          className="flex size-11 items-center justify-center rounded-full text-foreground hover:bg-muted"
-        >
-          <MenuIcon className="size-5" strokeWidth={1.6} aria-hidden="true" />
-          <span className="sr-only">Open menu</span>
-        </button>
-      </header>
-
-      {menuOpen && (
-        <div id="mobile-menu" role="dialog" aria-modal="true" aria-label="Menu" className="fixed inset-0 z-40 flex flex-col gap-6 bg-background px-4 py-2 lg:hidden">
-          <div className="flex h-12 items-center justify-between">
-            <Brand />
-            <button
-              type="button"
-              onClick={() => setMenuOpen(false)}
-              className="flex size-11 items-center justify-center rounded-full hover:bg-muted"
-              autoFocus
-            >
-              <XIcon className="size-5" strokeWidth={1.6} aria-hidden="true" />
-              <span className="sr-only">Close menu</span>
-            </button>
-          </div>
-          <nav aria-label="Main">
-            <NavList onNavigate={() => setMenuOpen(false)} />
-          </nav>
-          <div className="mt-auto pb-4">
+        <Sidebar collapsible="icon">
+          <SidebarHeader className="flex-row items-center justify-between gap-2 pt-4">
+            <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+              <Brand />
+            </div>
+            <SidebarTrigger className="max-md:hidden" />
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <nav aria-label="Main">
+                  <NavList />
+                </nav>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+          <SidebarFooter className="pb-4">
             <ThemeSwitch />
-          </div>
-        </div>
-      )}
+          </SidebarFooter>
+          <SidebarRail />
+        </Sidebar>
 
-      <div id="main" className="min-w-0 flex-1 px-5 pt-6 pb-12 md:px-8 md:pt-9 lg:px-10">
-        <div className="mx-auto w-full max-w-[1200px]">{children}</div>
-      </div>
-    </div>
+        <SidebarInset className="min-w-0">
+          <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-border bg-background px-2 md:hidden">
+            <SidebarTrigger className="size-11" />
+            <Suspense fallback={null}>
+              <CurrentScreenName />
+            </Suspense>
+          </header>
+          <div id="main" className="min-w-0 flex-1 px-5 pt-6 pb-12 md:px-8 md:pt-9 lg:px-10">
+            {/* Pages with a wide layout (the editors) opt out of the reading width. */}
+            <div className="mx-auto w-full max-w-[1200px] has-data-[layout=wide]:max-w-[96rem]">{children}</div>
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }
 

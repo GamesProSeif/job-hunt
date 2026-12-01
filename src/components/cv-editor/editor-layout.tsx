@@ -51,9 +51,10 @@ type EditorLayoutProps = {
 /** A full-width editor page: a sticky header bar with a guarded back link, then the form beside its preview. */
 export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading, status, actions, alerts, preview, children }: EditorLayoutProps) {
   return (
-    // Break out of the layout's narrow column: the form and the preview sit side by side.
-    <div className="relative left-1/2 w-[calc(100vw-2rem)] max-w-[96rem] -translate-x-1/2 space-y-4">
-      <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-3 border-b bg-background/95 px-2 py-3 backdrop-blur">
+    // A wide layout (see AppShell): the form and the preview sit side by side once the content area, not the
+    // viewport, is wide enough, so an open sidebar never squeezes them into overlapping.
+    <div data-layout="wide" className="@container space-y-4">
+      <div className="sticky top-12 z-10 -mx-2 flex flex-wrap md:top-0 items-center justify-between gap-3 border-b bg-background/95 px-2 py-3 backdrop-blur">
         <div>
           <Link
             href={backHref}
@@ -74,9 +75,9 @@ export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading
         </div>
       </div>
       {alerts}
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        {children}
-        <aside className="space-y-2 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">{preview}</aside>
+      <div className="grid items-start gap-6 @4xl:grid-cols-2">
+        <div className="min-w-0">{children}</div>
+        <aside className="min-w-0 space-y-2 @4xl:sticky @4xl:top-24 @4xl:max-h-[calc(100vh-7rem)] @4xl:overflow-y-auto">{preview}</aside>
       </div>
     </div>
   );
