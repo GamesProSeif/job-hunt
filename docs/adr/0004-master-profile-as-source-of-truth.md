@@ -15,3 +15,5 @@ Each install has one master profile: every role, project, bullet and skill, with
 ## Consequences
 
 The master profile and CV versions share the CV schema, but only versions are rendered for sending and checked against the page limit.
+
+The master profile lives in its own one-row `master_profile` table and is edited in place, not versioned: it is a directory of the person's data, and each CV version takes from it what a job needs. A CV version cut from it records that with a `from_master_profile` flag rather than a `parent_id`, which stays a foreign key between versions. Because the master profile is not a CV, it is never exported, ATS-checked or used as the baseline of a tailoring's before/after comparison; that baseline is a CV version.

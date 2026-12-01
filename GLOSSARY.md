@@ -1,7 +1,10 @@
 # Glossary
 
-- **Master profile**: the person's complete CV record (every role, project, bullet and skill) with no page limit. Never sent and never locked; the source every tailored CV version is cut down from. Not "base CV".
+- **Master profile**: the person's complete record of their experience, projects, certificates, skills and so on, in the CV schema, with no page limit. One per install, edited in place. Not a CV: never sent, locked, exported as a PDF, ATS-checked or compared against. The source every tailored CV version is cut down from. Not "base CV".
 - **CV version**: a complete CV rendered for sending, made from the master profile. Locked once linked to a submitted application.
+- **Comparison version**: the CV version a tailoring compares its draft against on the ATS check (`--from`, else the application's CV version, else the newest). Not the source: tailored versions always come from the master profile.
+- **List section**: a CV section with a heading of the user's choice and entries of a title, an optional subtitle, an optional date or date range and bullets. For certifications, awards, publications, volunteering and so on.
+- **Languages section**: a CV section listing the languages a person speaks, each with an optional proficiency.
 - **Page limit**: the most pages a CV version may render to, 1 or 2, chosen by the user.
 - **Location target**: one place the person is looking for work: remote (worldwide, or chosen regions or countries), or on-site/hybrid in a country, or in a city with an optional radius. Each has an optional minimum salary and currency.
 - **Work mode**: remote, hybrid or on-site.
