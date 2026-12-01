@@ -1,0 +1,181 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --color-raised: var(--raised);
+  --color-rule: var(--rule);
+  --color-hue: var(--hue);
+  --color-hue-soft: var(--hue-soft);
+  --color-positive: var(--positive);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/*
+ * Job Hunt: app style "editorial-greeting" (tasteskill app sheet, seed 632673549).
+ * Light: white page ground, tonal panels one step off white (#f9f9f9), no borders or shadows at rest,
+ * near-black primary, one deep teal (--hue) kept for the screen's main data element and the focus ring.
+ * Dark: true neutral greys (no navy), elevation by lightness alone, the teal lifted for 4.5:1.
+ */
+:root {
+  --background: #ffffff;
+  --foreground: #1f201d;
+  --card: #f9f9f9;
+  --card-foreground: #1f201d;
+  --raised: #ffffff;
+  --popover: #ffffff;
+  --popover-foreground: #1f201d;
+  --primary: #1f201d;
+  --primary-foreground: #ffffff;
+  --secondary: #ededeb;
+  --secondary-foreground: #1f201d;
+  --muted: #f3f3f2;
+  --muted-foreground: #5b5b59;
+  --accent: #efefed;
+  --accent-foreground: #1f201d;
+  --destructive: #b42318;
+  --border: #eaeaea;
+  --rule: #f0f0ef;
+  --input: #d9d9d6;
+  --ring: #1b6e66;
+  --hue: #1b6e66;
+  --hue-soft: #e3f0ee;
+  --positive: #2e7d32;
+  --pill-positive-bg: #dcfae5; --pill-positive-ink: #04250e;
+  --pill-negative-bg: #fdecea; --pill-negative-ink: #7a1d14;
+  --pill-warning-bg: #fffbeb; --pill-warning-ink: #92400e;
+  --pill-neutral-bg: #efefed; --pill-neutral-ink: #3d3d3a;
+  --chart-1: #1f201d;
+  --chart-2: #1b6e66;
+  --chart-3: #b9b9b5;
+  --chart-4: #8c8c88;
+  --chart-5: #636361;
+  --grid: #ececea;
+  --radius: 16px;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1f201d;
+  --sidebar-primary: #1f201d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ededeb;
+  --sidebar-accent-foreground: #1f201d;
+  --sidebar-border: #eaeaea;
+  --sidebar-ring: #1b6e66;
+}
+
+.dark {
+  --background: #111111;
+  --foreground: #f2f2f0;
+  --card: #1a1a1a;
+  --card-foreground: #f2f2f0;
+  --raised: #222222;
+  --popover: #222222;
+  --popover-foreground: #f2f2f0;
+  --primary: #f2f2f0;
+  --primary-foreground: #111111;
+  --secondary: #2a2a2a;
+  --secondary-foreground: #f2f2f0;
+  --muted: #222222;
+  --muted-foreground: #b4b4b4;
+  --accent: #262626;
+  --accent-foreground: #f2f2f0;
+  --destructive: #f0806f;
+  --border: #2e2e2e;
+  --rule: #262626;
+  --input: #444444;
+  --ring: #5bbfb2;
+  --hue: #5bbfb2;
+  --hue-soft: #17302d;
+  --positive: #3fc07a;
+  --pill-positive-bg: #172a1d; --pill-positive-ink: #3fc07a;
+  --pill-negative-bg: #2c1a18; --pill-negative-ink: #f0806f;
+  --pill-warning-bg: #2a2214; --pill-warning-ink: #e8b25c;
+  --pill-neutral-bg: #2a2a2a; --pill-neutral-ink: #d6d6d3;
+  --chart-1: #f2f2f0;
+  --chart-2: #5bbfb2;
+  --chart-3: #4a4a48;
+  --chart-4: #8c8c88;
+  --chart-5: #b4b4b4;
+  --grid: #2b2b2b;
+  --sidebar: #111111;
+  --sidebar-foreground: #f2f2f0;
+  --sidebar-primary: #f2f2f0;
+  --sidebar-primary-foreground: #111111;
+  --sidebar-accent: #2a2a2a;
+  --sidebar-accent-foreground: #f2f2f0;
+  --sidebar-border: #2e2e2e;
+  --sidebar-ring: #5bbfb2;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply bg-background font-sans;
+  }
+  /* Every figure that is compared or updates keeps its digits in columns. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Status pills: a pale tint with dark ink of the same hue. */
+  .pill {
+    @apply inline-flex h-5 flex-none items-center rounded-full px-2 text-xs font-medium whitespace-nowrap;
+    background: var(--pill-neutral-bg);
+    color: var(--pill-neutral-ink);
+  }
+  .pill[data-tone="positive"] { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+  .pill[data-tone="negative"] { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+  .pill[data-tone="warning"] { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+  .pill[data-tone="hue"] { background: var(--hue-soft); color: var(--hue); }
+  .pill[data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted-foreground); }
+  /* Loading: a flat grey bar at the real size of what it stands for; no shimmer. */
+  .skeleton {
+    @apply inline-block rounded-md bg-muted align-middle;
+  }
+}

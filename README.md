@@ -1,0 +1,150 @@
+# Job Hunt
+
+A local-first app for tailored CVs and tracked job applications.
+
+## Run it
+
+```sh
+yarn install     # also downloads Playwright's Chromium for PDF export
+yarn dev         # creates/migrates the database (empty on first run), starts http://localhost:3000
+```
+
+Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past one page. The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
+
+Below the preview, the **ATS check** reads the text back out of the version's PDF the way an applicant tracking system would and checks that every section heading comes out in order, the name and contact details are detectable, dates use one format, and no text is lost. Paste a job description to also get a keyword coverage score with matched and missing keywords (skills, tools, role terms). The same check is served at `POST /cv/<id>/ats` with `{ "jobDescription": "..." }`.
+
+## Applications
+
+**Applications** (`/applications`) lists every job applied for in a table sortable by company, position, channel and date, filterable by company, channel, pipeline status and a date range. Record an application with its company, position, posting URL, channel, date applied, job description and the CV version sent; its page links to that version's preview and PDF. **Archive** on an application's page clears it out of the list (and out of the follow-ups due); it still counts in the stats, since it was sent, and keeps its history. **View archived** lists the archived ones, which can be unarchived from their page (`yarn -s cv application archive <id> [--undo]` from the CLI).
+
+Linking a CV version to an application locks it for good, even if the application later links another version, because it is the CV that was sent: duplicate it to make changes. The lock is kept in `locked_cv_versions`, and a database trigger refuses any in-place update of a locked version, whatever code path tries it.
+
+Applications move through a **pipeline**: applied → screening → interview → offer / rejected / ghosted. On an application's page, record each status change with the day it happened and an optional note; the history is kept, and the latest status by date is current (a forgotten step can be backdated). Every application starts at applied on its date applied. The page also holds free-text notes and a follow-up date. **Due for follow-up**, above the table, lists applications whose follow-up date is today or past, overdue first; rejected and ghosted applications are left out.
+
+## Leads
+
+**Leads** (`/leads`) finds remote roles for you. **Find leads** starts a Claude agent (Claude Agent SDK) that searches the web for open remote roles matching your base CV and search preferences, and returns them as a list of leads: company, role, posting URL, remote scope, salary when advertised, a fit score out of 100, why it fits, and where it was found. The search takes a few minutes. While it runs, the page shows its progress live: the agent first sets out a search plan (one step per source or search angle) and ticks steps off as it finishes them, so a progress bar shows the steps done and an estimate of the time left, with what it is searching or reading right now. The progress is stored on the run and streamed to the page as server-sent events (`/leads/runs/<id>/events`). When the search finishes, the page shows the number of leads found and how many are new, or the error if it failed.
+
+Every lead the agent returns is validated against the lead schema (`src/leads/schema.ts`). Invalid ones, and ones from excluded companies, are dropped and listed under the run with the reasons. Leads are grouped by the search that first found them, newest search first, and best fit first within each; each group collapses on its own, and the newest starts open. A lead found again in a later run (same posting URL ignoring tracking parameters, or same company and role) updates the existing one instead of being added twice: it stays in its first search's group, marked as found again.
+
+Each lead has two actions. **Draft application** turns it into a **draft application**: company, position, posting URL and channel (the lead's source) come from the lead, the CV version is the base CV, and the job description is read from the posting in headless Chromium (from its schema.org `JobPosting` data when it has some, else from the page's main text). When the posting cannot be read, the application page asks you to paste the job description in. The draft is then ready for the tailoring workflow. **Dismiss** (×) hides a lead for good: a later search that finds it again leaves it hidden, and the agent is told not to return it. A lead for a company you have already applied to is flagged **Applied before** (or **Drafted before** when the only ones are unsent drafts), with links to those applications.
+
+Each lead row shows the role, company and why it fits, then its details (remote scope, salary, source) stacked in one column, with the actions beside them.
+
+A draft is not sent yet: it shows as **Draft** in the applications list (the status filter can show only drafts), is left out of the dashboard's stats, cannot move through the pipeline, and does not lock its CV version. **Mark as submitted** on its page (or `yarn -s cv application submit <id>`) records the day applied and locks the CV version, and from then on it is an application like any other.
+
+**Search preferences**, above the leads and collapsed until you open them, set the target roles, remote scope (worldwide, EMEA, Gulf), your time zone, a minimum yearly salary in US dollars, companies to leave out, and the base CV the agent matches against (the newest version unless you pick one).
+
+### Setting up the agent's sign-in
+
+The agent signs in with a long-lived token from your Claude subscription, not an API key:
+
+```sh
+claude setup-token                       # prints a token valid for a year
+echo 'CLAUDE_CODE_OAUTH_TOKEN=<the token>' >> .env.local
+```
+
+Restart `yarn dev` after adding it. `.env.local` is git-ignored (every `.env*` file is), and the token is only read on the server: it is never sent to the browser, shown in the app, or stored in the database, and it is masked in any error the run records. The agent gets web search and web fetch only, and an `ANTHROPIC_API_KEY` in your environment is not passed to it, so the search always runs on the token. Without the token, a search fails at once with a message saying how to set it up.
+
+## Data
+
+The SQLite database lives at `data/job-hunt.db` (override with `DATABASE_PATH`). It holds personal data and is git-ignored, so back it up with `yarn -s cv backup --out <file>`: every table as JSON.
+
+- `yarn db:setup`: create the database, or bring its schema up to date
+- `yarn db:generate`: generate a migration after changing `src/db/schema.ts`
+
+## CV CLI (for AI agents)
+
+Claude Code reads and writes CV versions through a CLI over the same database and schema as the app. A CV version is one complete record (header, summary, experience, education, projects, skills), which `create` takes as JSON on stdin:
+
+```sh
+yarn -s cv create --name "CV 4.1 - Acme" --parent 1 --target-role "AI Engineer" <<'EOF'
+{
+  "header": { "name": "Jane Doe", "title": "Full-Stack Engineer", "email": "me@example.com" },
+  "sections": [
+    { "kind": "summary", "text": "..." },
+    { "kind": "experience", "entries": [{ "organisation": "Acme", "title": "Engineer", "start": { "year": 2022 }, "end": "present", "bullets": ["..."] }] },
+    { "kind": "skills", "groups": [{ "label": "Languages", "items": ["Python", "TypeScript"] }] }
+  ]
+}
+EOF
+yarn -s cv pdf 2        # render the stored record to a Harvard PDF, reporting the page count
+yarn -s cv list         # versions: id, name, target role, parent, created
+yarn -s cv export 1     # a version's record, in the shape create takes
+yarn -s cv ats 2 --job - <<'EOF'
+<the job description>
+EOF
+                        # the ATS check as JSON: structure plus keyword coverage
+yarn -s cv --help       # every field of the record, plus the remaining options
+```
+
+`ats` prints `{ passed, pageCount, structure, keywords, text }` and exits 0 whenever the check ran: `passed` and `structure.problems` say what an ATS would misread, `keywords.missing` what the job description asks for that the CV lacks. Leave out `--job` for the structural check alone, or pass `--job <file>`.
+
+Applications go through the same CLI, so an agent can read the job description it is tailoring for:
+
+```sh
+yarn -s cv application create --company Acme --position "AI Engineer" --channel Wellfound \
+  --url https://acme.example/jobs/42 --cv 2 --job - <<'EOF'
+<the job description>
+EOF
+yarn -s cv application show 1   # one application as JSON, with its job description and CV version
+yarn -s cv application list     # every application, newest first, without job descriptions
+yarn -s cv application list --status interview
+yarn -s cv application status 1 screening --date 2026-11-10 --note "Recruiter call booked"
+yarn -s cv application remove-status 1 3   # undo a mistaken change: its id is in `show`'s history
+yarn -s cv application follow-up 1 2026-12-07   # or --clear
+yarn -s cv application notes 1 <<'EOF'
+<the notes, replacing any there>
+EOF
+yarn -s cv application due      # follow-ups due today or overdue, each marked "overdue"
+```
+
+### Tailoring a CV for an application
+
+Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the source CV already says (never invent), keep it to one page, and run both ATS checks. The commands it uses:
+
+```sh
+yarn -s cv tailor show 1                       # job description + source CV record (+ latest AI ATS check) in one call
+yarn -s cv tailor check 1 --file draft.json    # keyword score before/after for a draft, saving nothing
+yarn -s cv tailor save 1 --file draft.json     # store the draft as a new version, link it to the application, report before/after
+yarn -s cv tailor ai-ats 1 --file check.json   # store Claude's AI ATS check: requirements matched (with evidence) or missing
+```
+
+The AI ATS check covers what the fixed keyword list misses (synonyms, unlisted tools, generic role titles). It has no score, is kept apart from the rule-based keyword score, and shows on the application's page.
+
+`create` never changes existing versions. An invalid record is rejected with one `<field path>: <reason>` line per problem and exit code 1. Use `-s` so yarn's banner does not end up in stdout.
+
+## Code map
+
+- `src/cv/schema.ts`: the structured CV schema (zod) and `parseCv`, which reports errors by field path
+- `src/cv/harvard.ts`: Harvard-style markup and print CSS
+- `src/cv/render-html.ts`: a standalone HTML document with Carlito (Calibri-metric) inlined; used by both the preview and the PDF
+- `src/cv/render-pdf.ts`: HTML → PDF with headless Chromium, plus the page count
+- `src/cv/versions.ts`: storing and reading CV versions; `src/cv/test-fixtures.ts` holds a made-up CV for tests
+- `src/ats/structure.ts`: the ATS structural check of a PDF's extracted text against the CV it came from
+- `src/ats/keywords.ts`: keyword coverage of a job description (a built-in vocabulary of skills, tools and role terms)
+- `src/ats/check.ts`: PDF → extracted text → both checks; used by the UI (`/cv/<id>/ats`) and the CLI
+- `src/applications/applications.ts`: recording, editing and listing applications (filter and sort), and locking the CV versions they link
+- `src/applications/status.ts`: the pipeline's statuses
+- `src/db/backup.ts`: the JSON backup of every table in the schema
+- `src/applications/pipeline.ts`: status changes and their history, notes, follow-up dates and the due list
+- `src/tailoring/tailoring.ts`: tailoring a CV for an application: its job description and source version, storing and linking the tailored version, and the before/after ATS report
+- `src/tailoring/ai-ats.ts`: storing and reading Claude's AI ATS checks (schema in `ai-ats-schema.ts`)
+- `src/leads/schema.ts`: the lead schema and `parseLeads`, which keeps valid leads and reports each dropped one
+- `src/leads/preferences.ts`: the leads search preferences
+- `src/leads/runs.ts`: a leads run: starting it, running an agent (any `LeadsAgent`), recording its status, and storing leads de-duplicated across runs (`src/leads/dedupe.ts` has the keys)
+- `src/leads/claude-agent.ts`: the `LeadsAgent` on the Claude Agent SDK: prompt, output schema, progress tools, sign-in with the token
+- `src/leads/triage.ts`: dismissing a lead, and converting one into a draft application
+- `src/leads/job-description.ts`: reading a job description from a posting page with Playwright
+- `src/leads/progress.ts`: a run's progress (plan, steps done, activity) and the estimate of how much is left
+- `src/leads/run-events.ts`: the server-sent event stream of a run's progress
+- `src/cli/cv-args.ts`: the CV CLI's argument parsing (argv → command or usage error)
+- `src/cli/cv-commands.ts`: running a CV CLI command against the database; `scripts/cv.mts` wires it to the process
+
+## Checks
+
+```sh
+yarn typecheck
+yarn lint
+yarn test
+```

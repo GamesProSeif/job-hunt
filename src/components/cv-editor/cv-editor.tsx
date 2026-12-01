@@ -1,0 +1,286 @@
+"use client";
+
+import { useDeferredValue, useEffect, useMemo, useState, useTransition } from "react";
+import { saveCvAction, type SaveCvResult } from "@/app/cv/actions";
+import {
+  checkDraft,
+  cvToDraft,
+  describePath,
+  draftToCvInput,
+  moveItem,
+  newSection,
+  SECTION_HEADINGS,
+  type CvDraft,
+  type SectionKind,
+} from "@/cv/draft";
+import type { Cv, CvIssue } from "@/cv/schema";
+import { harvardMarkup } from "@/cv/harvard";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EditorIssues, ItemControls, TextField, selectClassName } from "./fields";
+import { EditorLayout, PreviewPane, useEditorIssues, useLeaveWarning } from "./editor-layout";
+import { HeaderEditor, SectionBodyEditor } from "./sections";
+
+type Props = { versionId: number; versionName: string; cv: Cv; fontCss: string };
+
+type StoredDraft = { draft: CvDraft; base: CvDraft };
+
+const LEAVE_WARNING = "You have unsaved changes. Leave this page anyway? They stay in this browser as a draft until you save or discard them.";
+
+function storageKey(versionId: number): string {
+  return `cv-editor-draft:${versionId}`;
+}
+
+const sameDraft = (a: CvDraft, b: CvDraft) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The unsaved draft left in this browser by an earlier visit, if any. */
+function readStoredDraft(versionId: number): StoredDraft | null {
+  try {
+    const raw = localStorage.getItem(storageKey(versionId));
+    if (!raw) return null;
+    const stored = JSON.parse(raw) as StoredDraft;
+    // Throws on a draft that isn't shaped like one (corrupt, or from an older editor), which is then ignored.
+    checkDraft(stored.draft);
+    checkDraft(stored.base);
+    return stored;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(versionId: number, stored: StoredDraft | null): void {
+  try {
+    if (stored) localStorage.setItem(storageKey(versionId), JSON.stringify(stored));
+    else localStorage.removeItem(storageKey(versionId));
+  } catch {
+    // Storage is unavailable (private window, quota): the leave warnings still guard the draft.
+  }
+}
+
+type Restored = { savedChangedSince: boolean };
+
+/**
+ * Edits a CV version's content field by field, with a live Harvard-style preview and page-count warning.
+ * Unsaved changes are kept in this browser and restored on the next visit, and leaving the page asks first.
+ */
+export function CvEditor({ versionId, versionName, cv, fontCss }: Props) {
+  // Rendered on the client only (see ./index.tsx), so reading storage while initialising state is safe.
+  const [initial] = useState(() => {
+    const base = cvToDraft(cv);
+    const stored = readStoredDraft(versionId);
+    if (stored && !sameDraft(stored.draft, base)) {
+      return { base, draft: stored.draft, restored: { savedChangedSince: !sameDraft(stored.base, base) } as Restored | null };
+    }
+    return { base, draft: base, restored: null as Restored | null };
+  });
+  const [saved, setSaved] = useState(initial.base);
+  const [draft, setDraft] = useState(initial.draft);
+  const [restored, setRestored] = useState(initial.restored);
+  const [showAll, setShowAll] = useState(false);
+  const [result, setResult] = useState<SaveCvResult | null>(null);
+  const [saving, startSaving] = useTransition();
+  const [newKind, setNewKind] = useState<SectionKind>("projects");
+
+  const check = useMemo(() => checkDraft(draft), [draft]);
+  const previewCv = useDeferredValue(check.cv);
+  const previewMarkup = useMemo(() => harvardMarkup(previewCv), [previewCv]);
+  const dirty = useMemo(() => !sameDraft(draft, saved), [draft, saved]);
+
+  useEffect(() => writeStoredDraft(versionId, dirty ? { draft, base: saved } : null), [versionId, draft, saved, dirty]);
+
+  useLeaveWarning(dirty);
+  const { context: issuesContext, resetTouched } = useEditorIssues(check.issues, showAll);
+
+  function edit(next: CvDraft) {
+    setDraft(next);
+    if (result?.status === "saved") setResult(null);
+  }
+
+  function setSections(sections: CvDraft["sections"]) {
+    edit({ ...draft, sections });
+  }
+
+  function save() {
+    setShowAll(true);
+    if (!check.valid) {
+      setResult({ status: "invalid", issues: check.issues });
+      return;
+    }
+    const sent = draft;
+    // What the server stores: trimmed, blank optionals dropped, skills re-joined. Comparing against it keeps
+    // "unsaved changes" and a restored draft's "changed since" notice honest.
+    const stored = cvToDraft(check.cv);
+    startSaving(async () => {
+      const outcome = await saveCvAction(versionId, draftToCvInput(sent));
+      setResult(outcome);
+      if (outcome.status === "saved") {
+        setSaved(stored);
+        setDraft((current) => (current === sent ? stored : current));
+        setShowAll(false);
+        resetTouched();
+        setRestored(null);
+      }
+    });
+  }
+
+  function discard() {
+    setDraft(saved);
+    setRestored(null);
+    setResult(null);
+    setShowAll(false);
+    resetTouched();
+  }
+
+  const status = saving ? "Saving…" : dirty ? "Unsaved changes" : result?.status === "saved" ? "Saved" : "No changes";
+
+  return (
+    <EditorIssues.Provider value={issuesContext}>
+      <EditorLayout
+        backHref={`/cv/${versionId}`}
+        backLabel={versionName}
+        leaveWarning={LEAVE_WARNING}
+        dirty={dirty}
+        heading="Edit CV"
+        status={status}
+        actions={
+          <>
+            {dirty && (
+              <Button type="button" variant="ghost" onClick={discard} disabled={saving}>
+                Discard changes
+              </Button>
+            )}
+            <Button type="submit" form="cv-editor" disabled={saving || !dirty}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </>
+        }
+        alerts={
+          <>
+            {restored && (
+              <Alert>
+                <AlertTitle>Restored your unsaved changes</AlertTitle>
+                <AlertDescription>
+                  {restored.savedChangedSince
+                    ? "The saved CV has changed since you made them, so check them before saving."
+                    : "They were kept from your last visit."}{" "}
+                  <button type="button" className="underline" onClick={discard}>
+                    Discard them
+                  </button>
+                </AlertDescription>
+              </Alert>
+            )}
+            <SaveResult result={result} draft={draft} liveIssues={check.issues} />
+          </>
+        }
+        preview={
+          <PreviewPane
+            documentName="CV"
+            overflowAdvice="Aim for one page: tighten bullets or drop older entries."
+            markup={previewMarkup}
+            fontCss={fontCss}
+          />
+        }
+      >
+        <form
+          id="cv-editor"
+          noValidate
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle>Header</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <HeaderEditor header={draft.header} onChange={(header) => edit({ ...draft, header })} />
+            </CardContent>
+          </Card>
+
+          {draft.sections.map((section, index) => {
+            const path = `sections.${index}`;
+            const setSection = (next: typeof section) => setSections(draft.sections.map((s, i) => (i === index ? next : s)));
+            return (
+              // Index keys are safe: every input is controlled, so values follow the data when sections move.
+              <Card key={index}>
+                <CardHeader className="flex flex-row items-start gap-2">
+                  <div className="flex-1">
+                    <TextField
+                      label={`${SECTION_HEADINGS[section.kind]} section heading`}
+                      path={`${path}.heading`}
+                      value={section.heading}
+                      onChange={(heading) => setSection({ ...section, heading })}
+                    />
+                  </div>
+                  <ItemControls
+                    label={`${section.heading || SECTION_HEADINGS[section.kind]} section`}
+                    index={index}
+                    count={draft.sections.length}
+                    onMove={(to) => setSections(moveItem(draft.sections, index, to))}
+                    onRemove={() => setSections(draft.sections.filter((_, i) => i !== index))}
+                  />
+                </CardHeader>
+                <CardContent>
+                  <SectionBodyEditor path={path} section={section} onChange={setSection} />
+                </CardContent>
+              </Card>
+            );
+          })}
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Kind of section to add"
+              className={`${selectClassName} w-40`}
+              value={newKind}
+              onChange={(event) => setNewKind(event.target.value as SectionKind)}
+            >
+              {(Object.keys(SECTION_HEADINGS) as SectionKind[]).map((kind) => (
+                <option key={kind} value={kind}>
+                  {SECTION_HEADINGS[kind]}
+                </option>
+              ))}
+            </select>
+            <Button type="button" variant="outline" onClick={() => setSections([...draft.sections, newSection(newKind)])}>
+              Add section
+            </Button>
+          </div>
+        </form>
+      </EditorLayout>
+    </EditorIssues.Provider>
+  );
+}
+
+/** The last save's outcome. After a refused save, the list of problems follows the draft as the user fixes them. */
+function SaveResult({ result, draft, liveIssues }: { result: SaveCvResult | null; draft: CvDraft; liveIssues: CvIssue[] }) {
+  if (result?.status === "error") {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Not saved</AlertTitle>
+        <AlertDescription>{result.message}</AlertDescription>
+      </Alert>
+    );
+  }
+  // The server checks with the same schema as the editor, so the editor's live issues are the ones it reported.
+  if (result?.status === "invalid" && liveIssues.length > 0) return <IssueList issues={liveIssues} draft={draft} />;
+  return null;
+}
+
+function IssueList({ issues, draft }: { issues: CvIssue[]; draft: CvDraft }) {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>Fix {issues.length === 1 ? "this problem" : `these ${issues.length} problems`} before saving</AlertTitle>
+      <AlertDescription>
+        <ul className="list-disc pl-4">
+          {issues.map((issue) => (
+            <li key={`${issue.path}:${issue.message}`}>
+              {describePath(draft, issue.path)}: {issue.message}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
