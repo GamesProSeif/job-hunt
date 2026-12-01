@@ -25,10 +25,13 @@ import { EditorLayout, PreviewPane, useEditorIssues, useLeaveWarning } from "./e
 import { HeaderEditor, SectionBodyEditor } from "./sections";
 import { CreateFromProfileButton } from "@/components/create-from-profile-button";
 
-/** What the editor edits: a CV version, or the master profile (null `cv` until it is first saved). */
-export type CvEditorTarget = { kind: "version"; id: number; name: string } | { kind: "master-profile" };
+/**
+ * What the editor edits: a CV version, previewed in the Harvard style with `fontCss`, or the master profile, which is a
+ * store of data rather than a CV, so it has no preview (and a null `cv` until it is first saved).
+ */
+export type CvEditorTarget = { kind: "version"; id: number; name: string; fontCss: string } | { kind: "master-profile" };
 
-type Props = { target: CvEditorTarget; cv: Cv | null; fontCss: string };
+type Props = { target: CvEditorTarget; cv: Cv | null };
 
 type StoredDraft = { draft: CvDraft; base: CvDraft };
 
@@ -67,11 +70,11 @@ function writeStoredDraft(key: string, stored: StoredDraft | null): void {
 type Restored = { savedChangedSince: boolean };
 
 /**
- * Edits a CV version's or the master profile's content field by field, with a live Harvard-style preview. A version's
- * preview warns past one page; the master profile has no page limit. Unsaved changes are kept in this browser and
- * restored on the next visit, and leaving the page asks first.
+ * Edits a CV version's or the master profile's content field by field. A version gets a live Harvard-style preview
+ * that warns past one page; the master profile is never rendered, so it has none. Unsaved changes are kept in this
+ * browser and restored on the next visit, and leaving the page asks first.
  */
-export function CvEditor({ target, cv, fontCss }: Props) {
+export function CvEditor({ target, cv }: Props) {
   const key = storageKey(target);
   const isProfile = target.kind === "master-profile";
   // Rendered on the client only (see ./index.tsx), so reading storage while initialising state is safe.
@@ -92,8 +95,6 @@ export function CvEditor({ target, cv, fontCss }: Props) {
   const [newKind, setNewKind] = useState<SectionKind>("projects");
 
   const check = useMemo(() => checkDraft(draft), [draft]);
-  const previewCv = useDeferredValue(check.cv);
-  const previewMarkup = useMemo(() => harvardMarkup(previewCv), [previewCv]);
   const dirty = useMemo(() => !sameDraft(draft, saved), [draft, saved]);
 
   // Whether a master profile is stored: until then there is nothing to make a version from.
@@ -201,15 +202,7 @@ export function CvEditor({ target, cv, fontCss }: Props) {
             <SaveResult result={result} draft={draft} liveIssues={check.issues} />
           </>
         }
-        preview={
-          <PreviewPane
-            documentName={isProfile ? "Master profile" : "CV"}
-            overflowAdvice="Aim for one page: tighten bullets or drop older entries."
-            noPageLimit={isProfile}
-            markup={previewMarkup}
-            fontCss={fontCss}
-          />
-        }
+        preview={target.kind === "version" && <CvPreview cv={check.cv} fontCss={target.fontCss} />}
       >
         <form
           id="cv-editor"
@@ -279,6 +272,15 @@ export function CvEditor({ target, cv, fontCss }: Props) {
         </form>
       </EditorLayout>
     </EditorIssues.Provider>
+  );
+}
+
+/** A version's live preview, re-rendered as the draft changes (deferred, so typing stays responsive). */
+function CvPreview({ cv, fontCss }: { cv: Cv; fontCss: string }) {
+  const deferred = useDeferredValue(cv);
+  const markup = useMemo(() => harvardMarkup(deferred), [deferred]);
+  return (
+    <PreviewPane documentName="CV" overflowAdvice="Aim for one page: tighten bullets or drop older entries." markup={markup} fontCss={fontCss} />
   );
 }
 

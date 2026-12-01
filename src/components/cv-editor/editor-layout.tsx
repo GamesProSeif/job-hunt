@@ -43,12 +43,13 @@ type EditorLayoutProps = {
   actions: ReactNode;
   /** Alerts between the header bar and the form (save results, restored drafts). */
   alerts?: ReactNode;
-  preview: ReactNode;
+  /** Shown beside the form; without one the form takes a single column (the master profile, which is never rendered). */
+  preview?: ReactNode;
   /** The form. */
   children: ReactNode;
 };
 
-/** A full-width editor page: a sticky header bar with a guarded back link, then the form beside its preview. */
+/** A full-width editor page: a sticky header bar with a guarded back link, then the form beside its preview, if any. */
 export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading, status, actions, alerts, preview, children }: EditorLayoutProps) {
   return (
     // A wide layout (see AppShell): the form and the preview sit side by side once the content area, not the
@@ -75,10 +76,14 @@ export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading
         </div>
       </div>
       {alerts}
-      <div className="grid items-start gap-6 @4xl:grid-cols-2">
-        <div className="min-w-0">{children}</div>
-        <aside className="min-w-0 space-y-2 @4xl:sticky @4xl:top-24 @4xl:max-h-[calc(100vh-7rem)] @4xl:overflow-y-auto">{preview}</aside>
-      </div>
+      {preview ? (
+        <div className="grid items-start gap-6 @4xl:grid-cols-2">
+          <div className="min-w-0">{children}</div>
+          <aside className="min-w-0 space-y-2 @4xl:sticky @4xl:top-24 @4xl:max-h-[calc(100vh-7rem)] @4xl:overflow-y-auto">{preview}</aside>
+        </div>
+      ) : (
+        <div className="max-w-4xl">{children}</div>
+      )}
     </div>
   );
 }
@@ -87,16 +92,14 @@ type PreviewPaneProps = {
   /** "CV", "Cover letter" */
   documentName: string;
   /** What to do when the document runs past one page. */
-  overflowAdvice?: string;
-  /** No page limit (the master profile): show no page count or overflow warning, however long it gets. */
-  noPageLimit?: boolean;
+  overflowAdvice: string;
   markup: string;
   css?: string;
   fontCss: string;
 };
 
-/** The live preview with its estimated page count, warning when the document runs past one page (unless `noPageLimit`). */
-export function PreviewPane({ documentName, overflowAdvice, noPageLimit, markup, css, fontCss }: PreviewPaneProps) {
+/** The live preview with its estimated page count, warning when the document runs past one page. */
+export function PreviewPane({ documentName, overflowAdvice, markup, css, fontCss }: PreviewPaneProps) {
   const [pages, setPages] = useState<number | null>(null);
   return (
     <>
@@ -116,7 +119,7 @@ export function PreviewPane({ documentName, overflowAdvice, noPageLimit, markup,
           <AlertDescription>{overflowAdvice}</AlertDescription>
         </Alert>
       )}
-      <LivePreview markup={markup} css={css} title={`${documentName} preview`} fontCss={fontCss} onPageCount={noPageLimit ? undefined : setPages} />
+      <LivePreview markup={markup} css={css} title={`${documentName} preview`} fontCss={fontCss} onPageCount={setPages} />
     </>
   );
 }

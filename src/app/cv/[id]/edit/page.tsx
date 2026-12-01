@@ -18,7 +18,7 @@ async function Editor({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <main>
-      <CvEditor target={{ kind: "version", id: version.id, name: version.name }} cv={version.cv} fontCss={carlitoFontCss()} />
+      <CvEditor target={{ kind: "version", id: version.id, name: version.name, fontCss: carlitoFontCss() }} cv={version.cv} />
     </main>
   );
 }

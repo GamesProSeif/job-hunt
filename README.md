@@ -9,7 +9,7 @@ yarn install     # also downloads Playwright's Chromium for PDF export
 yarn dev         # creates/migrates the database (empty on first run), starts http://localhost:3000
 ```
 
-The **master profile** (`/profile`) is your complete record: every role, project, bullet and skill, with no page limit. It is edited in place with the CV editor, never sent, and has no PDF or ATS check. **New CV version from profile** copies it into a new CV version for you to cut down; the CV versions page shows such versions' parent as "Master profile". Besides summary, experience, education, projects and skills, a CV can have **list** sections (a heading of your choice over titled entries with an optional subtitle, date and bullets: certifications, awards, volunteering, ...) and a **languages** section.
+The **master profile** (`/profile`) is your complete record: every role, project, bullet and skill, with no page limit. It is a store of your data, not a CV: edited in place with the CV editor fields, never sent, and with no preview, PDF or ATS check. **New CV version from profile** copies it into a new CV version for you to cut down; the CV versions page shows such versions' parent as "Master profile". Besides summary, experience, education, projects and skills, a CV can have **list** sections (a heading of your choice over titled entries with an optional subtitle, date and bullets: certifications, awards, volunteering, ...) and a **languages** section.
 
 Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past one page. The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
 
