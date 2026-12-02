@@ -1,6 +1,7 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { LeadsAgentEvent } from "./progress";
+import { createClaudeEventAdapter } from "@/runs/claude-adapter";
+import type { RunEventInput } from "@/runs/types";
 import type { LeadsAgent, LeadsAgentInput } from "./runs";
 import { targetLabel, type LocationTarget } from "./locations";
 import { LEADS_OUTPUT_JSON_SCHEMA } from "./schema";
@@ -20,13 +21,11 @@ export class MissingTokenError extends Error {
 }
 
 const MODEL = "claude-opus-5-5";
-const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_TURNS = 60;
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
 const PROGRESS_SERVER = "progress";
 const PROGRESS_TOOLS = [`mcp__${PROGRESS_SERVER}__set_search_plan`, `mcp__${PROGRESS_SERVER}__complete_step`];
 const MAX_PLAN_STEPS = 15;
-const MAX_DETAIL_LENGTH = 80;
 
 const SYSTEM_PROMPT = `You find job leads for one job seeker. Search the web for currently open roles that fit their CV and search preferences and match one of their location targets, then return them as structured output.
 
@@ -94,9 +93,9 @@ const STEP_INPUT = { step: z.number().int().min(0) };
 
 /**
  * The tools the agent reports its progress with, as plain handlers (wrapped as SDK tools in `runQuery`). Each turns
- * a call into a `LeadsAgentEvent`.
+ * a call into a `plan` or `step-done` run event.
  */
-export function progressToolHandlers(onEvent: (event: LeadsAgentEvent) => void) {
+export function progressToolHandlers(onEvent: (event: RunEventInput) => void) {
   let planLength = 0;
   return {
     setSearchPlan: async ({ steps }: { steps: string[] }): Promise<ToolResult> => {
@@ -110,37 +109,6 @@ export function progressToolHandlers(onEvent: (event: LeadsAgentEvent) => void) 
       return toolText(`Step ${step} marked done.`);
     },
   };
-}
-
-function truncated(text: string): string {
-  const oneLine = text.replace(/\s+/g, " ").trim();
-  return oneLine.length > MAX_DETAIL_LENGTH ? `${oneLine.slice(0, MAX_DETAIL_LENGTH - 1)}…` : oneLine;
-}
-
-function hostOf(url: unknown): string | null {
-  if (typeof url !== "string") return null;
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return null;
-  }
-}
-
-/** The web searches and page reads in an assistant message, as activity events. */
-export function activityEvents(message: SDKMessage): LeadsAgentEvent[] {
-  if (message.type !== "assistant" || !Array.isArray(message.message?.content)) return [];
-  const events: LeadsAgentEvent[] = [];
-  for (const block of message.message.content) {
-    if (block.type !== "tool_use") continue;
-    const input = (block.input ?? {}) as Record<string, unknown>;
-    if (block.name === "WebSearch" && typeof input.query === "string") {
-      events.push({ type: "activity", kind: "search", detail: truncated(input.query) });
-    } else if (block.name === "WebFetch") {
-      const host = hostOf(input.url);
-      if (host) events.push({ type: "activity", kind: "fetch", detail: host });
-    }
-  }
-  return events;
 }
 
 /** The variables the Claude Code process gets: the token, and no API key that would take precedence over it. */
@@ -157,7 +125,7 @@ function maskToken(message: string, token: string): string {
 }
 
 /** The in-process MCP server that gives the agent its progress tools. */
-async function progressServer(onEvent: (event: LeadsAgentEvent) => void): Promise<NonNullable<Options["mcpServers"]>[string]> {
+async function progressServer(onEvent: (event: RunEventInput) => void): Promise<NonNullable<Options["mcpServers"]>[string]> {
   const { createSdkMcpServer, tool } = await import("@anthropic-ai/claude-agent-sdk");
   const handlers = progressToolHandlers(onEvent);
   return createSdkMcpServer({
@@ -188,11 +156,13 @@ async function runQuery(
   query: QueryFn | undefined,
   prompt: string,
   options: Options,
-  onEvent: (event: LeadsAgentEvent) => void,
+  onEvent: (event: RunEventInput) => void,
 ): Promise<unknown> {
   const messages = query ? query({ prompt, options }) : await sdkQuery({ prompt, options });
+  // The progress tools report as plan and step-done events (see `progressToolHandlers`), so their calls are not repeated.
+  const adapt = createClaudeEventAdapter({ skipTool: (name) => PROGRESS_TOOLS.includes(name) });
   for await (const message of messages) {
-    for (const event of activityEvents(message)) onEvent(event);
+    for (const event of adapt(message)) onEvent(event);
     if (message.type !== "result") continue;
     if (message.subtype === "success") {
       if (message.is_error) throw new Error(`The leads agent failed: ${message.result}`);
@@ -229,17 +199,18 @@ export function createClaudeLeadsAgent({
       env: agentEnv(env, token),
       abortController: new AbortController(),
     };
-    const timeout = setTimeout(() => options.abortController?.abort(), TIMEOUT_MS);
+    // The run's signal (cancelled, or out of time) stops the agent.
+    const stop = () => options.abortController?.abort();
+    if (input.signal?.aborted) stop();
+    input.signal?.addEventListener("abort", stop);
     try {
       return await runQuery(query, buildPrompt(input), options, input.onEvent);
     } catch (error) {
-      if (options.abortController?.signal.aborted) {
-        throw new Error(`The leads agent did not finish within ${Math.round(TIMEOUT_MS / 60_000)} minutes.`);
-      }
+      if (options.abortController?.signal.aborted) throw new Error("The leads agent was stopped.");
       // No `cause`: the original error may carry the token.
       throw new Error(maskToken(error instanceof Error ? error.message : String(error), token));
     } finally {
-      clearTimeout(timeout);
+      input.signal?.removeEventListener("abort", stop);
     }
   };
 }

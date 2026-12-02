@@ -7,9 +7,6 @@ export type WorkMode = (typeof WORK_MODES)[number];
 /** How each work mode is shown. */
 export const WORK_MODE_LABELS: Record<WorkMode, string> = { remote: "Remote", hybrid: "Hybrid", "on-site": "On-site" };
 
-/** Where a leads run is: running until the agent finishes, then succeeded or failed. */
-export type LeadRunStatus = "running" | "succeeded" | "failed";
-
 /** A lead the agent returned that failed validation or was filtered out, with why. */
 export type DroppedLead = {
   /** The lead's position in the agent's output (0-based). */

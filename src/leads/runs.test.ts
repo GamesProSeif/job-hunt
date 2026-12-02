@@ -5,17 +5,14 @@ import { sampleSearchPreferences } from "./test-fixtures";
 import { openDb, type Db } from "@/db/client";
 import { createCvVersion, getCvVersion } from "@/cv/versions";
 import { saveSearchPreferences } from "./preferences";
-import {
-  finishLeadsRun,
-  getLatestLeadsRun,
-  getLeadsRun,
-  LeadsRunInProgressError,
-  listLeadGroups,
-  listLeads,
-  startLeadsRun,
-  type LeadsAgent,
-  type LeadsAgentInput,
-} from "./runs";
+import { createRunKindRegistry } from "@/runs/registry";
+import { listRunEvents } from "@/runs/events";
+import { createScheduler } from "@/runs/scheduler";
+import { getRun, sweepInterruptedRuns } from "@/runs/store";
+import { runToCompletion } from "@/runs/test-support";
+import { createLeadSearchKind } from "./lead-search";
+import { foldProgress } from "./progress";
+import { getLatestLeadsRun, leadSearchResult, listLeadGroups, listLeads, type LeadsAgent, type LeadsAgentInput } from "./runs";
 
 let db: Db;
 beforeEach(() => {
@@ -38,9 +35,9 @@ const acme = {
 };
 const beta = { ...acme, company: "Beta", postingUrl: "https://beta.example/jobs/1", fitScore: 90 };
 
-/** Start a run and wait for it to finish, as the app does across a request and its `after` callback. */
+/** Run a lead search with `agent` to the end, as the app's scheduler does. */
 async function runLeadsSearch(db: Db, agent: LeadsAgent) {
-  return finishLeadsRun(db, startLeadsRun(db).id, agent);
+  return runToCompletion(db, createLeadSearchKind(agent));
 }
 
 /** An agent that returns `output` and remembers what it was asked. */
@@ -53,7 +50,7 @@ describe("a leads run", () => {
   it("stores the agent's leads and lists them by fit score, best first", async () => {
     const run = await runLeadsSearch(db, agentReturning([acme, beta]));
 
-    expect(run).toMatchObject({ status: "succeeded", leadsFound: 2, leadsAdded: 2, droppedLeads: [], error: null });
+    expect(run).toMatchObject({ kind: "lead-search", status: "succeeded", error: null, result: { leadsFound: 2, leadsAdded: 2, droppedLeads: [] } });
     expect(run.finishedAt).toBeInstanceOf(Date);
     expect(listLeads(db).map((lead) => [lead.company, lead.fitScore])).toEqual([
       ["Beta", 90],
@@ -88,8 +85,8 @@ describe("a leads run", () => {
       agentReturning([acme, withoutIndex, { ...acme, company: "Delta", targetIndex: 1 }, { ...acme, company: "Eps", targetIndex: -1 }]),
     );
 
-    expect(run).toMatchObject({ status: "succeeded", leadsFound: 1 });
-    expect(run.droppedLeads).toEqual([
+    expect(run).toMatchObject({ status: "succeeded", result: { leadsFound: 1 } });
+    expect(leadSearchResult(run).droppedLeads).toEqual([
       { index: 1, label: "Gamma: AI Engineer", reasons: ["Matches none of the location targets"] },
       { index: 2, label: "Delta: AI Engineer", reasons: ["Matches none of the location targets"] },
       { index: 3, label: "Eps: AI Engineer", reasons: ["Matches none of the location targets"] },
@@ -101,7 +98,7 @@ describe("a leads run", () => {
 
     const run = await runLeadsSearch(db, agentReturning([{ ...beta, targetIndex: 5 }]));
 
-    expect(run.droppedLeads).toEqual([
+    expect(leadSearchResult(run).droppedLeads).toEqual([
       { index: 0, label: "Beta: AI Engineer", reasons: ["Beta is in the excluded companies.", "Matches none of the location targets"] },
     ]);
   });
@@ -140,8 +137,8 @@ describe("a leads run", () => {
 
     const run = await runLeadsSearch(db, agentReturning([acme, { ...acme, company: "Gamma", fitScore: "high" }, beta]));
 
-    expect(run).toMatchObject({ status: "succeeded", leadsFound: 1, leadsAdded: 1 });
-    expect(run.droppedLeads).toEqual([
+    expect(run).toMatchObject({ status: "succeeded", result: { leadsFound: 1, leadsAdded: 1 } });
+    expect(leadSearchResult(run).droppedLeads).toEqual([
       { index: 1, label: "Gamma: AI Engineer", reasons: ["fitScore: Give a fit score from 0 to 100."] },
       { index: 2, label: "Beta: AI Engineer", reasons: ["Beta is in the excluded companies."] },
     ]);
@@ -180,41 +177,68 @@ describe("a leads run", () => {
     expect(listLeads(db)).toHaveLength(1);
   });
 
-  it("records a failure to store the leads as the run's error", async () => {
-    const run = startLeadsRun(db);
+  it("records a failure to store the leads as the run's error, keeping the leads it dropped", async () => {
     // The table goes away while the agent searches, so only storing its leads fails.
-    const agent: LeadsAgent = async () => (db.run(sql`DROP TABLE leads`), [acme]);
+    const agent: LeadsAgent = async () => (db.run(sql`DROP TABLE leads`), [acme, { ...acme, company: "Gamma", fitScore: "high" }]);
 
-    const finished = await finishLeadsRun(db, run.id, agent);
+    const finished = await runLeadsSearch(db, agent);
 
     expect(finished).toMatchObject({ status: "failed", error: expect.stringMatching(/^Could not store the leads: .*no such table/) });
+    expect(leadSearchResult(finished).droppedLeads).toHaveLength(1);
   });
 
   it("fails when the agent's output is not a list of leads", async () => {
     const run = await runLeadsSearch(db, agentReturning("Sorry, I found nothing."));
 
-    expect(run).toMatchObject({ status: "failed", error: "The agent did not return a list of leads.", droppedLeads: [] });
+    expect(run).toMatchObject({ status: "failed", error: "The agent did not return a list of leads.", result: { leadsFound: 0, leadsAdded: 0, droppedLeads: [] } });
   });
 
-  it("is running until the agent finishes, and only one runs at a time", async () => {
-    const run = startLeadsRun(db);
+  it("is queued, not rejected, while another lead search is active, and starts when that one finishes", async () => {
+    let finishFirst!: () => void;
+    const first: LeadsAgent = () => new Promise((resolve) => (finishFirst = () => resolve([acme])));
+    const second = agentReturning([beta]);
+    const scheduler = createScheduler({
+      db,
+      kinds: createRunKindRegistry([createLeadSearchKind((input) => (calls++ === 0 ? first(input) : second(input)))]),
+    });
+    let calls = 0;
 
-    expect(getLatestLeadsRun(db)).toMatchObject({ id: run.id, status: "running", finishedAt: null });
-    expect(() => startLeadsRun(db)).toThrow(LeadsRunInProgressError);
+    const running = scheduler.start("lead-search");
+    const queued = scheduler.start("lead-search");
+    expect([running.status, queued.status]).toEqual(["running", "queued"]);
+    expect(getLatestLeadsRun(db)).toMatchObject({ id: queued.id, status: "queued" });
 
-    await finishLeadsRun(db, run.id, agentReturning([]));
-    expect(getLatestLeadsRun(db)).toMatchObject({ id: run.id, status: "succeeded" });
-    expect(() => startLeadsRun(db)).not.toThrow();
+    finishFirst();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(getRun(db, running.id)?.status).toBe("succeeded");
+    expect(getRun(db, queued.id)?.status).toBe("succeeded");
+    expect(listLeads(db).map((lead) => lead.company)).toEqual(["Beta", "Acme"]);
   });
 
-  it("treats a run still running after an hour as interrupted", () => {
-    const stuck = startLeadsRun(db, new Date("2026-11-30T09:00:00Z"));
+  it("is interrupted, with its partial leads kept out, when the app was closed during it", () => {
+    const run = createScheduler({ db, kinds: createRunKindRegistry([createLeadSearchKind(() => new Promise(() => {}))]) }).start("lead-search");
 
-    const next = startLeadsRun(db, new Date("2026-11-30T10:01:00Z"));
+    sweepInterruptedRuns(db);
 
-    expect(next.status).toBe("running");
-    expect(getLatestLeadsRun(db)?.id).toBe(next.id);
-    expect(getLeadsRun(db, stuck.id)).toMatchObject({ status: "failed", error: "The run was interrupted before it finished." });
+    expect(getRun(db, run.id)).toMatchObject({ status: "interrupted" });
+    expect(listLeads(db)).toEqual([]);
+  });
+
+  it("does not store leads the agent returns after the run was cancelled", async () => {
+    let release!: (output: unknown) => void;
+    const scheduler = createScheduler({
+      db,
+      kinds: createRunKindRegistry([createLeadSearchKind(() => new Promise((resolve) => (release = resolve)))]),
+    });
+    const run = scheduler.start("lead-search");
+
+    scheduler.cancel(run.id);
+    release([acme]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(getRun(db, run.id)).toMatchObject({ status: "cancelled", result: null });
+    expect(listLeads(db)).toEqual([]);
   });
 });
 
@@ -227,7 +251,7 @@ describe("de-duplicating leads across runs", () => {
       agentReturning([{ ...acme, postingUrl: "http://www.acme.example/jobs/42/?utm_source=hn#apply", fitScore: 75, salary: null }]),
     );
 
-    expect(run).toMatchObject({ leadsFound: 1, leadsAdded: 0 });
+    expect(leadSearchResult(run)).toMatchObject({ leadsFound: 1, leadsAdded: 0 });
     const [lead] = listLeads(db);
     expect(listLeads(db)).toHaveLength(1);
     expect(lead).toMatchObject({ fitScore: 75, salary: "$90k-$120k", postingUrl: acme.postingUrl, firstRunId: 1, lastRunId: 2 });
@@ -265,30 +289,34 @@ describe("de-duplicating leads across runs", () => {
   it("collapses duplicates within one run", async () => {
     const run = await runLeadsSearch(db, agentReturning([acme, { ...acme, fitScore: 60 }]));
 
-    expect(run).toMatchObject({ leadsFound: 1, leadsAdded: 1 });
+    expect(leadSearchResult(run)).toMatchObject({ leadsFound: 1, leadsAdded: 1 });
     expect(listLeads(db)).toHaveLength(1);
   });
 });
 
 describe("a leads run's progress", () => {
-  it("records the agent's plan, steps and activity on the run while it searches", async () => {
+  it("records the agent's events on the run while it searches, and the progress folds from them", async () => {
     let seenMidway: unknown;
     const agent: LeadsAgent = async ({ onEvent }) => {
       onEvent({ type: "plan", steps: ["HN Who is hiring", "Wellfound"] });
-      onEvent({ type: "activity", kind: "search", detail: "remote AI engineer" });
+      onEvent({ type: "tool-call", id: "1", name: "WebSearch", input: { query: "remote AI engineer" } });
       onEvent({ type: "step-done", step: 0 });
-      seenMidway = getLatestLeadsRun(db)?.progress;
+      seenMidway = foldProgress(listRunEvents(db, getLatestLeadsRun(db)!.id));
       return [acme];
     };
 
     const run = await runLeadsSearch(db, agent);
 
     expect(seenMidway).toMatchObject({ steps: ["HN Who is hiring", "Wellfound"], done: [0], searches: 1, finishing: false });
-    expect(run.progress).toMatchObject({ done: [0], finishing: true });
-  });
-
-  it("starts with empty progress", () => {
-    expect(startLeadsRun(db).progress).toMatchObject({ steps: [], done: [], searches: 0, pagesRead: 0 });
+    expect(foldProgress(listRunEvents(db, run.id))).toMatchObject({ done: [0], finishing: true });
+    expect(listRunEvents(db, run.id).map((event) => (event.type === "status" ? `status:${event.state}` : event.type))).toEqual([
+      "status:running",
+      "plan",
+      "tool-call",
+      "step-done",
+      "status:finishing",
+      "status:succeeded",
+    ]);
   });
 });
 

@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createSampleCvVersion } from "@/cv/test-fixtures";
 import { sampleSearchPreferences } from "./test-fixtures";
 import { openDb, type Db } from "@/db/client";
-import { finishLeadsRun, listLeadGroups, startLeadsRun, type LeadsAgent, type LeadsAgentInput } from "./runs";
+import { runToCompletion } from "@/runs/test-support";
+import { createLeadSearchKind } from "./lead-search";
+import { listLeadGroups, type LeadsAgent, type LeadsAgentInput } from "./runs";
 import { createCvVersion, getCvVersion } from "@/cv/versions";
 import { createApplication, getApplication } from "@/applications/applications";
 import { isCvVersionInUse } from "@/cv/manage-versions";
@@ -37,7 +39,7 @@ function agentReturning(output: unknown): LeadsAgent & { calls: LeadsAgentInput[
 }
 
 async function runLeadsSearch(agent: LeadsAgent) {
-  return finishLeadsRun(db, startLeadsRun(db).id, agent);
+  return runToCompletion(db, createLeadSearchKind(agent));
 }
 
 const listedCompanies = () => listLeadGroups(db).flatMap((group) => group.leads.map((lead) => lead.company));

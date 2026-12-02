@@ -7,6 +7,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getSearchPreferences, DEFAULT_SEARCH_PREFERENCES } from "@/leads/preferences";
 import { getLatestLeadsRun, listLeads } from "@/leads/runs";
+import { listRunEvents } from "@/runs/events";
+import { getRun } from "@/runs/store";
 import { openDb } from "./client";
 
 const MIGRATIONS = path.join(process.cwd(), "drizzle");
@@ -48,5 +50,57 @@ describe("the location targets migration", () => {
     expect(listLeads(db)).toEqual([]);
     expect(getLatestLeadsRun(db)).toBeUndefined();
     expect(getSearchPreferences(db)).toEqual(DEFAULT_SEARCH_PREFERENCES);
+  });
+});
+
+describe("the agent runs migration", () => {
+  const insertLeadRuns = (sqlite: Database.Database) =>
+    sqlite.exec(`
+      INSERT INTO lead_runs (id, status, started_at, finished_at, error, leads_found, leads_added, dropped_leads, progress) VALUES
+        (1, 'succeeded', 1700000000, 1700000300, NULL, 5, 3, '[{"index":2,"label":"Acme: AI","reasons":["No"]}]', '{"steps":["a"],"done":[0],"searches":1,"pagesRead":0,"current":null,"finishing":true}'),
+        (2, 'failed', 1700001000, 1700001100, 'Web search is unavailable', 0, 0, '[]', NULL),
+        (3, 'running', 1700002000, NULL, NULL, 0, 0, '[]', NULL);
+      INSERT INTO leads (company, role, posting_url, location, work_mode, matched_target, fit_score, rationale, source, url_key, company_role_key, first_run_id, last_run_id)
+        VALUES ('Acme', 'AI Engineer', 'https://acme.example/1', 'Remote', 'remote', 'Remote', 80, 'Fits', 'Wellfound', 'acme.example/1', 'acme|ai engineer', 1, 2);
+    `);
+
+  function migratedDatabase(): { db: ReturnType<typeof openDb>; raw: Database.Database } {
+    const file = databaseBefore("0003_agent_runs");
+    const sqlite = new Database(file);
+    insertLeadRuns(sqlite);
+    sqlite.close();
+    const db = openDb(file);
+    return { db, raw: (db as unknown as { $client: Database.Database }).$client };
+  }
+
+  it("moves lead runs to the runs table as lead-search runs, with their counts in the result, and keeps the leads linked", () => {
+    const { db } = migratedDatabase();
+
+    expect(getRun(db, 1)).toMatchObject({
+      kind: "lead-search",
+      status: "succeeded",
+      startedAt: new Date(1700000000_000),
+      finishedAt: new Date(1700000300_000),
+      error: null,
+      result: { leadsFound: 5, leadsAdded: 3, droppedLeads: [{ index: 2, label: "Acme: AI", reasons: ["No"] }] },
+    });
+    expect(getRun(db, 2)).toMatchObject({ kind: "lead-search", status: "failed", error: "Web search is unavailable", result: { leadsFound: 0, leadsAdded: 0, droppedLeads: [] } });
+    expect(getRun(db, 3)).toMatchObject({ kind: "lead-search", status: "interrupted" });
+    expect(listLeads(db)[0]).toMatchObject({ company: "Acme", firstRunId: 1, lastRunId: 2 });
+    expect(listRunEvents(db, 1)).toEqual([]);
+    expect(getLatestLeadsRun(db)?.id).toBe(3);
+  });
+
+  it("numbers new runs after the migrated ones, and deleting a run deletes its events and unlinks its leads", () => {
+    const { db, raw } = migratedDatabase();
+
+    const created = raw.prepare("INSERT INTO runs (kind, status) VALUES ('lead-search', 'queued') RETURNING id").get() as { id: number };
+    raw.prepare("INSERT INTO run_events (run_id, seq, at, type, payload) VALUES (?, 1, 0, 'text', '{}')").run(created.id);
+    raw.prepare("DELETE FROM runs WHERE id = ?").run(created.id);
+    raw.prepare("DELETE FROM runs WHERE id = 1").run();
+
+    expect(created.id).toBe(4);
+    expect(raw.prepare("SELECT count(*) AS n FROM run_events").get()).toEqual({ n: 0 });
+    expect(listLeads(db)[0]).toMatchObject({ firstRunId: null, lastRunId: 2 });
   });
 });

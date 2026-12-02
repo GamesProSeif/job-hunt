@@ -1,3 +1,5 @@
+import type { RunEventInput } from "@/runs/types";
+
 /**
  * How far a leads run has got. The agent declares a search plan up front and ticks steps off as it goes, so the
  * page can show "N of M steps" and an estimate of the time left; its web searches and page reads show as activity.
@@ -17,17 +19,31 @@ export type LeadRunProgress = {
 
 export const INITIAL_PROGRESS: LeadRunProgress = { steps: [], done: [], searches: 0, pagesRead: 0, current: null, finishing: false };
 
-/** What the leads agent reports while it runs. */
-export type LeadsAgentEvent =
-  | { type: "plan"; steps: string[] }
-  | { type: "step-done"; step: number }
-  | { type: "activity"; kind: "search" | "fetch"; detail: string }
-  | { type: "finishing" };
-
 const FINISHING_LABEL = "Checking and saving the leads";
+/** The status event state the leads run records once the agent has answered and its leads are being checked. */
+export const FINISHING_STATE = "finishing";
+const MAX_DETAIL_LENGTH = 80;
 
-/** `progress` after `event`. Steps outside the plan, and steps already done, are ignored. */
-export function applyLeadsEvent(progress: LeadRunProgress, event: LeadsAgentEvent): LeadRunProgress {
+function shortened(text: string): string {
+  const oneLine = text.replace(/\s+/g, " ").trim();
+  return oneLine.length > MAX_DETAIL_LENGTH ? `${oneLine.slice(0, MAX_DETAIL_LENGTH - 1)}…` : oneLine;
+}
+
+function hostOf(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `progress` after `event`. A plan replaces the plan, steps outside it and steps already done are ignored, web searches
+ * and page reads (tool calls of WebSearch and WebFetch) are counted, and the "finishing" status marks the final share.
+ * Events of any other kind leave the progress as it is.
+ */
+export function applyRunEvent(progress: LeadRunProgress, event: RunEventInput): LeadRunProgress {
   switch (event.type) {
     case "plan":
       return { ...progress, steps: event.steps, done: progress.done.filter((step) => step < event.steps.length) };
@@ -36,13 +52,24 @@ export function applyLeadsEvent(progress: LeadRunProgress, event: LeadsAgentEven
       if (!known || progress.done.includes(event.step)) return progress;
       return { ...progress, done: [...progress.done, event.step], current: `Finished: ${progress.steps[event.step]}` };
     }
-    case "activity":
-      return event.kind === "search"
-        ? { ...progress, searches: progress.searches + 1, current: `Searching “${event.detail}”` }
-        : { ...progress, pagesRead: progress.pagesRead + 1, current: `Reading ${event.detail}` };
-    case "finishing":
-      return { ...progress, finishing: true, current: FINISHING_LABEL };
+    case "tool-call": {
+      const input = (event.input ?? {}) as Record<string, unknown>;
+      if (event.name === "WebSearch" && typeof input.query === "string") {
+        return { ...progress, searches: progress.searches + 1, current: `Searching “${shortened(input.query)}”` };
+      }
+      const host = event.name === "WebFetch" ? hostOf(input.url) : null;
+      return host ? { ...progress, pagesRead: progress.pagesRead + 1, current: `Reading ${host}` } : progress;
+    }
+    case "status":
+      return event.state === FINISHING_STATE ? { ...progress, finishing: true, current: FINISHING_LABEL } : progress;
+    default:
+      return progress;
   }
+}
+
+/** The leads progress of a run, folded from its events in order. */
+export function foldProgress(events: readonly RunEventInput[]): LeadRunProgress {
+  return events.reduce(applyRunEvent, INITIAL_PROGRESS);
 }
 
 /** The progress bar's state: `fraction` and `remainingMs` are null while they cannot be known yet. */

@@ -5,7 +5,8 @@ import { saveSearchPreferences } from "@/leads/preferences";
 import { openDb, type Db } from "@/db/client";
 import { createApplication, setApplicationArchived, type ApplicationInput } from "@/applications/applications";
 import { recordStatusChange, setFollowUp } from "@/applications/pipeline";
-import { finishLeadsRun, startLeadsRun } from "@/leads/runs";
+import { createLeadSearchKind } from "@/leads/lead-search";
+import { runToCompletion } from "@/runs/test-support";
 import { convertLead, dismissLead } from "@/leads/triage";
 import { setWeeklyTarget } from "./weekly-target";
 import { getTodaySummary, mondayOf } from "./today";
@@ -103,9 +104,9 @@ describe("waiting work", () => {
       rationale: "LLM product work.",
       source: "Wellfound",
     });
-    await finishLeadsRun(db, startLeadsRun(db).id, async () => ({
+    await runToCompletion(db, createLeadSearchKind(async () => ({
       leads: [lead("Low", 40), lead("High", 90), lead("Mid", 60), lead("Gone", 80), lead("Taken", 85)],
-    }));
+    })));
     const byCompany = (name: string) => getTodaySummary(db, { today, limit: 10 }).nextLeads.find((l) => l.company === name)!;
     dismissLead(db, byCompany("Gone").id);
     await convertLead(db, byCompany("Taken").id, { fetchJobDescription: async () => null, today });

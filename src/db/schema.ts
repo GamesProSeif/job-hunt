@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Cv } from "@/cv/schema";
 import type { ApplicationStatus } from "@/applications/status";
 import type { CoverLetter } from "@/cover-letters/schema";
 import type { AiAtsResult } from "@/tailoring/ai-ats-schema";
 import type { LocationTarget } from "@/leads/locations";
-import type { DroppedLead, LeadRunStatus, WorkMode } from "@/leads/schema";
-import type { LeadRunProgress } from "@/leads/progress";
+import type { WorkMode } from "@/leads/schema";
+import type { RunEventPayload, RunStatus } from "@/runs/types";
 
 /**
  * A CV version: a complete, structured CV. A version made from another records it as its parent; one cut from the
@@ -181,26 +181,51 @@ export const searchPreferences = sqliteTable("search_preferences", {
     .default(sql`(unixepoch())`),
 });
 
-/** One run of the leads agent: its status, and what it found, dropped, or failed with. */
-export const leadRuns = sqliteTable("lead_runs", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  status: text("status").$type<LeadRunStatus>().notNull(),
-  startedAt: integer("started_at", { mode: "timestamp" }).notNull(),
-  finishedAt: integer("finished_at", { mode: "timestamp" }),
-  /** Why the run failed; null unless it did. */
-  error: text("error"),
-  /** Leads the agent returned that passed validation (new or already known). */
-  leadsFound: integer("leads_found").notNull().default(0),
-  /** Of those, leads not seen in an earlier run. */
-  leadsAdded: integer("leads_added").notNull().default(0),
-  /** Leads dropped: failing the schema, or from an excluded company. */
-  droppedLeads: text("dropped_leads", { mode: "json" }).$type<DroppedLead[]>().notNull().default(sql`'[]'`),
-  /** How far the agent has got: its plan, the steps done and what it is doing; null for runs from before progress. */
-  progress: text("progress", { mode: "json" }).$type<LeadRunProgress>(),
-});
+/**
+ * One stored agent run of any kind (lead search, tailoring, ...): its status, and what it produced or failed with.
+ * `kind` names a run kind in the registry (`src/runs/kinds.ts`); `input` and `result` are that kind's own JSON.
+ */
+export const runs = sqliteTable(
+  "runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    kind: text("kind").notNull(),
+    status: text("status").$type<RunStatus>().notNull(),
+    /** What the run was started with; null when the kind takes no input. */
+    input: text("input", { mode: "json" }),
+    /** When the run was stored: queued or started. */
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    /** When it left the queue and began running; null while queued, and for runs that never ran. */
+    startedAt: integer("started_at", { mode: "timestamp" }),
+    finishedAt: integer("finished_at", { mode: "timestamp" }),
+    /** Why the run failed; null unless it did. */
+    error: text("error"),
+    /** What the run produced, as its kind defines it (lead search: leads found and added, leads dropped). */
+    result: text("result", { mode: "json" }),
+  },
+  (table) => [index("runs_status_idx").on(table.status)],
+);
+
+/** One thing a run did, append-only. `seq` counts from 1 within the run; deleting a run deletes its events. */
+export const runEvents = sqliteTable(
+  "run_events",
+  {
+    runId: integer("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    at: integer("at", { mode: "timestamp_ms" }).notNull(),
+    type: text("type").$type<RunEventPayload["type"]>().notNull(),
+    /** The event's fields other than `type`, as JSON. */
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.runId, table.seq] })],
+);
 
 /**
- * A job lead found by the leads agent. One row per job: a lead found again in a later run (same posting URL, or same
+ * A job lead found by a lead search run. One row per job: a lead found again in a later run (same posting URL, or same
  * company and role) updates this row instead of adding another.
  */
 export const leads = sqliteTable(
@@ -226,12 +251,12 @@ export const leads = sqliteTable(
     urlKey: text("url_key").notNull().unique(),
     /** Company and role normalised for de-duplication. */
     companyRoleKey: text("company_role_key").notNull(),
-    firstRunId: integer("first_run_id").references(() => leadRuns.id),
+    firstRunId: integer("first_run_id").references(() => runs.id, { onDelete: "set null" }),
     /** When the user dismissed the lead: it is hidden, and stays hidden when a later run finds it again. */
     dismissedAt: integer("dismissed_at", { mode: "timestamp" }),
     /** The application the lead was turned into; null until it is. */
     applicationId: integer("application_id").references(() => applications.id, { onDelete: "set null" }),
-    lastRunId: integer("last_run_id").references(() => leadRuns.id),
+    lastRunId: integer("last_run_id").references(() => runs.id, { onDelete: "set null" }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),

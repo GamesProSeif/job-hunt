@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { sampleCv } from "@/cv/test-fixtures";
 import { parseCv } from "@/cv/schema";
 import { DEFAULT_SEARCH_PREFERENCES } from "./preferences";
-import { activityEvents, createClaudeLeadsAgent, MissingTokenError, progressToolHandlers, type QueryFn } from "./claude-agent";
-import type { LeadsAgentEvent } from "./progress";
+import { createClaudeLeadsAgent, MissingTokenError, progressToolHandlers, type QueryFn } from "./claude-agent";
+import type { RunEventInput } from "@/runs/types";
 
 const parsedCv = parseCv(sampleCv);
 if (!parsedCv.success) throw new Error("sample CV is invalid");
@@ -38,10 +38,6 @@ function fakeQuery(messages: unknown[]): QueryFn & { calls: Parameters<QueryFn>[
 }
 
 const success = (structured: unknown) => ({ type: "result", subtype: "success", is_error: false, result: "", structured_output: structured });
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("the Claude leads agent", () => {
   it("returns the agent's structured output", async () => {
@@ -149,18 +145,30 @@ describe("the Claude leads agent", () => {
     await expect(createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow("spawn failed with [token]");
   });
 
-  it("gives up after the time limit, saying so", async () => {
-    const query = ((params: Parameters<QueryFn>[0]) =>
-      (async function* () {
-        await new Promise((_, reject) => params.options?.abortController?.signal.addEventListener("abort", () => reject(new Error("aborted"))));
-      })()) as unknown as QueryFn;
+  /** A query that ends only when the agent's abort controller fires (or already has). */
+  const queryUntilAborted = ((params: Parameters<QueryFn>[0]) =>
+    (async function* () {
+      const signal = params.options!.abortController!.signal;
+      await new Promise((_, reject) => (signal.aborted ? reject(new Error("aborted")) : signal.addEventListener("abort", () => reject(new Error("aborted")))));
+    })()) as unknown as QueryFn;
 
-    vi.useFakeTimers();
+  it("stops the agent when the run's signal aborts, saying so", async () => {
+    const abort = new AbortController();
 
-    const run = createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
-    const settled = expect(run).rejects.toThrow("The leads agent did not finish within 20 minutes.");
-    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    const run = createClaudeLeadsAgent({ query: queryUntilAborted, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, signal: abort.signal });
+    const settled = expect(run).rejects.toThrow("The leads agent was stopped.");
+    setTimeout(() => abort.abort(), 10);
+
     await settled;
+  });
+
+  it("stops at once when the run's signal is already aborted", async () => {
+    const abort = new AbortController();
+    abort.abort();
+
+    const run = createClaudeLeadsAgent({ query: queryUntilAborted, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, signal: abort.signal });
+
+    await expect(run).rejects.toThrow("The leads agent was stopped.");
   });
 
   it("asks for each lead's fields without the rules, so an invalid lead is dropped on its own", async () => {
@@ -186,36 +194,40 @@ describe("the Claude leads agent", () => {
   });
 });
 
-describe("the leads agent's progress", () => {
-  it("reports the web searches and page reads the agent makes", async () => {
-    const events: LeadsAgentEvent[] = [];
-    const toolUse = (name: string, toolInput: unknown) => ({ type: "tool_use", id: name, name, input: toolInput });
+describe("the leads agent's run events", () => {
+  it("records the agent's text, tool calls and their results as run events", async () => {
+    const events: RunEventInput[] = [];
+    const toolUse = (id: string, name: string, toolInput: unknown) => ({ type: "tool_use", id, name, input: toolInput });
     const query = fakeQuery([
-      { type: "assistant", message: { content: [{ type: "text", text: "Searching." }, toolUse("WebSearch", { query: "remote  AI engineer\nEMEA" })] } },
-      { type: "assistant", message: { content: [toolUse("WebFetch", { url: "https://www.wellfound.com/jobs/1", prompt: "x" })] } },
-      { type: "assistant", message: { content: [toolUse("WebFetch", { url: "not a url" })] } },
+      { type: "assistant", message: { content: [{ type: "text", text: "Searching." }, toolUse("1", "WebSearch", { query: "remote AI engineer" })] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "1", content: "results" }] } },
       success({ leads: [] }),
     ]);
 
     await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, onEvent: (event) => events.push(event) });
 
     expect(events).toEqual([
-      { type: "activity", kind: "search", detail: "remote AI engineer EMEA" },
-      { type: "activity", kind: "fetch", detail: "wellfound.com" },
+      { type: "text", text: "Searching." },
+      { type: "tool-call", id: "1", name: "WebSearch", input: { query: "remote AI engineer" } },
+      { type: "tool-result", id: "1", name: "WebSearch", output: "results" },
     ]);
   });
 
-  it("shortens long search queries", () => {
-    const [event] = activityEvents({
-      type: "assistant",
-      message: { content: [{ type: "tool_use", id: "1", name: "WebSearch", input: { query: "a".repeat(200) } }] },
-    } as never);
+  it("leaves the progress tools' own calls out, since they are reported as plan and step events", async () => {
+    const events: RunEventInput[] = [];
+    const query = fakeQuery([
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "p", name: "mcp__progress__set_search_plan", input: { steps: ["a"] } }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p", content: "Plan recorded" }] } },
+      success({ leads: [] }),
+    ]);
 
-    expect(event).toMatchObject({ detail: expect.stringMatching(/^a{79}…$/) });
+    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, onEvent: (event) => events.push(event) });
+
+    expect(events).toEqual([]);
   });
 
   it("turns the plan and step tools into events, rejecting steps outside the plan", async () => {
-    const events: LeadsAgentEvent[] = [];
+    const events: RunEventInput[] = [];
     const tools = progressToolHandlers((event) => events.push(event));
 
     await tools.setSearchPlan({ steps: ["HN", "Wellfound"] });
