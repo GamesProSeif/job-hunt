@@ -4,16 +4,9 @@ import { getDb, type Db } from "@/db/client";
 import { requestRunOfKind } from "@/runs/runner";
 import { listRuns, type Run } from "@/runs/store";
 import { isActiveStatus } from "@/runs/types";
-import { AI_ATS_CHECK_KIND, type AiAtsCheckInput } from "./ai-ats-check";
+import { AI_ATS_CHECK_BLOCKER_MESSAGES, AI_ATS_CHECK_KIND, type AiAtsCheckBlocker, type AiAtsCheckInput } from "./ai-ats-check";
 
-/** Why an AI ATS check cannot start for an application. */
-export type AiAtsCheckBlocker = "no-cv-version" | "no-job-description";
-
-/** The reason to show when the check cannot start. */
-export const AI_ATS_CHECK_BLOCKER_MESSAGES: Record<AiAtsCheckBlocker, string> = {
-  "no-cv-version": "This application has no CV version to check yet.",
-  "no-job-description": "This application has no job description to check the CV against. Add one with Edit.",
-};
+export { AI_ATS_CHECK_BLOCKER_MESSAGES, type AiAtsCheckBlocker };
 
 /** What stops an AI ATS check for the application, if anything: the CV version first, then the job description. */
 export function aiAtsCheckBlocker(application: { cvVersionId: number | null; jobDescription: string }): AiAtsCheckBlocker | null {
@@ -42,7 +35,7 @@ export type StartAiAtsCheckResult =
 
 /**
  * Start an AI ATS check run for the application's current CV version, through the app's scheduler (it runs now, or
- * queues behind other runs). The application page's button calls it; the in-app tailoring run (#8) is to call it after saving a version, and the CLI never does.
+ * queues behind other runs). The application page's button calls it; a tailoring run calls it after saving a version, and the CLI never does.
  */
 export async function startAiAtsCheck(applicationId: number): Promise<StartAiAtsCheckResult> {
   const application = getApplication(getDb(), applicationId);

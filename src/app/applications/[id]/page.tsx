@@ -22,6 +22,10 @@ import { cn } from "@/lib/utils";
 import { aiAtsStaleness, getLatestAiAtsCheck } from "@/tailoring/ai-ats";
 import { aiAtsCheckBlocker, AI_ATS_CHECK_BLOCKER_MESSAGES, listAiAtsCheckRuns } from "@/tailoring/ai-ats-run";
 import { AiAtsSection, type AiAtsCheckView } from "@/components/ai-ats-section";
+import { TailorCvSection } from "@/components/tailor-cv-section";
+import { getMasterProfile } from "@/cv/master-profile";
+import { getActiveTailorCvRun, listTailorCvRuns, TAILOR_CV_BLOCKER_MESSAGES, tailorCvBlocker } from "@/tailoring/tailor-cv-run";
+import type { TailorCvResult } from "@/tailoring/tailor-cv";
 import { AtsCheckPanel } from "@/components/ats-check-panel";
 import { getCvVersion } from "@/cv/versions";
 import { listRunEvents } from "@/runs/events";
@@ -90,6 +94,24 @@ function CoverLetterCard({ applicationId }: { applicationId: number }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The Tailor CV card: the button, and the application's active tailoring run, or else its latest one. */
+function TailorSection({ application }: { application: NonNullable<ReturnType<typeof findApplication>> }) {
+  const db = getDb();
+  const blocker = tailorCvBlocker(application, { hasMasterProfile: getMasterProfile(db) !== undefined });
+  const run = getActiveTailorCvRun(db, application.id) ?? listTailorCvRuns(db, application.id)[0];
+  const summary = run && toRunSummary(run, queuePositions(listRuns(db)));
+  return (
+    <TailorCvSection
+      applicationId={application.id}
+      blocker={blocker && TAILOR_CV_BLOCKER_MESSAGES[blocker]}
+      replaces={application.cvVersion}
+      run={summary ?? null}
+      events={run && run.status !== "succeeded" ? listRunEvents(db, run.id) : []}
+      result={run?.status === "succeeded" ? (run.result as TailorCvResult | null) : null}
+    />
   );
 }
 
@@ -194,6 +216,7 @@ async function ApplicationDetails({ params, searchParams }: PageProps<"/applicat
           </dl>
         </CardContent>
       </Card>
+      <TailorSection application={application} />
       <AtsSection application={application} />
       <CoverLetterCard applicationId={application.id} />
       <Card>
@@ -205,7 +228,7 @@ async function ApplicationDetails({ params, searchParams }: PageProps<"/applicat
             <>
               <p className="text-sm text-muted-foreground">
                 A draft: not sent yet, so it is left out of the stats and its CV version can still change. Tailor the CV
-                (<code>yarn -s cv tailor show {application.id}</code>), then mark it as submitted on the day you apply.
+                above, then mark it as submitted on the day you apply.
               </p>
               <SubmitDraftForm applicationId={application.id} today={todayIsoDate()} />
             </>

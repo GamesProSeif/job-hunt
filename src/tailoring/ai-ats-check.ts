@@ -22,6 +22,15 @@ const inputSchema = z.object({ applicationId: z.number().int(), cvVersionId: z.n
 /** What a succeeded AI ATS check run recorded in its `result`. */
 export type AiAtsCheckRunResult = { checkId: number; score: number };
 
+/** Why an AI ATS check cannot start for an application. */
+export type AiAtsCheckBlocker = "no-cv-version" | "no-job-description";
+
+/** The reason to show when the check cannot start. */
+export const AI_ATS_CHECK_BLOCKER_MESSAGES: Record<AiAtsCheckBlocker, string> = {
+  "no-cv-version": "This application has no CV version to check yet.",
+  "no-job-description": "This application has no job description to check the CV against. Add one with Edit.",
+};
+
 /** A short run: one prompt, no tools. */
 const AI_ATS_CHECK_TIMEOUT_MS = 5 * 60 * 1000;
 

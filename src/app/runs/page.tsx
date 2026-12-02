@@ -44,7 +44,7 @@ async function Runs() {
       <CardContent>
         <RefreshWhileActive active />
         {runs.length === 0 ? (
-          <p className="text-muted-foreground">No runs yet. Start a lead search from the Leads page, or an AI ATS check from an application.</p>
+          <p className="text-muted-foreground">No runs yet. Start a lead search from the Leads page, or tailor a CV or run an AI ATS check from an application.</p>
         ) : (
           <Table>
             <TableHeader>

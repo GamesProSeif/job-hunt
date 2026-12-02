@@ -110,6 +110,8 @@ yarn -s cv application due      # follow-ups due today or overdue, each marked "
 
 ### Tailoring a CV for an application
 
+On an application's page, **Tailor CV** starts a tailoring run (the `tailoring` task model in Settings, about 15 minutes of running time, not counting the time it waits for your answers). Claude reads the job description and the master profile, asks all its questions once in one batch before the first draft, then drafts, checks and saves a version linked to the application, and starts an AI ATS check on it. Its progress and questions show inline and on `/runs`. When the application already has a CV version you confirm first, since the run replaces it (it may be the CV you sent); the run's result records the replaced version. The button is disabled, with the reason, when there is no job description or master profile, and links to the run while one is queued, running or waiting. The rules are enforced in code, not only in the prompt: no questions after the first draft check or save, and a save is rejected, with the problems listed, when the draft is invalid, fails the structure checks, runs past the page limit, or states a name, contact detail, date, employer, job title, school or degree that is in neither the master profile nor your answers. The skill and CLI below work unchanged.
+
 Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it within the page limit, and run the structure checks and the AI ATS check. The commands it uses:
 
 ```sh

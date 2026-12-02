@@ -6,15 +6,10 @@ import { useRouter } from "next/navigation";
 import { CheckIcon, Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { startAiAtsCheckAction } from "@/app/applications/ai-ats-actions";
 import type { ClaudeCodeError } from "@/agent/claude-code-check";
-import { Loader } from "@/components/ai-elements/loader";
-import { CancelRunButton } from "@/components/cancel-run-button";
 import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { RefreshWhileActive } from "@/components/refresh-while-active";
-import { RerunButton } from "@/components/rerun-button";
-import { RunStatusBadge } from "@/components/run-status-badge";
-import { RunTranscript } from "@/components/run-transcript";
+import { formatTime, RunProgress, type RunProgressLabels } from "@/components/run-progress";
 import { announceRunsChanged } from "@/components/runs-changed";
-import { statusFromEvents, useRunEvents } from "@/components/use-run-events";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -33,9 +28,11 @@ const STALE_MESSAGES: Record<AiAtsStaleness, (check: AiAtsCheckView) => string> 
   edited: () => "Stale: the CV version was edited after this check. Run it again.",
 };
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+const RUN_LABELS: RunProgressLabels = {
+  working: "Reading the CV against the job description…",
+  starting: "Starting the check…",
+  failed: "The AI ATS check failed",
+};
 
 function CheckResult({ check, stale }: { check: AiAtsCheckView; stale: AiAtsStaleness | null }) {
   return (
@@ -84,43 +81,6 @@ function CheckResult({ check, stale }: { check: AiAtsCheckView; stale: AiAtsStal
           </ul>
         </section>
       </div>
-    </div>
-  );
-}
-
-/** A check run's progress: its status, the agent's conversation while it works, and its error when it failed. */
-function RunProgress({ run, events }: { run: RunSummary; events: RunEvent[] }) {
-  const live = useRunEvents(run.id, events, run.status);
-  const status = statusFromEvents(live, run.status);
-  const active = isActiveStatus(status);
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <RunStatusBadge status={status} />
-        {(active || status === "queued") && <CancelRunButton runId={run.id} />}
-        {status === "queued" && <span className="text-sm text-muted-foreground">Queued at position {run.queuePosition ?? 1}.</span>}
-        {status === "running" && (
-          <span className="flex items-center gap-2 text-sm">
-            <Loader size={14} />
-            Reading the CV against the job description…
-          </span>
-        )}
-        {status === "cancelled" && <span className="text-sm text-muted-foreground">Cancelled {formatTime(run.finishedAt ?? run.createdAt)}.</span>}
-        {status === "interrupted" && (
-          <>
-            <span className="text-sm text-muted-foreground">Interrupted: the app closed before it finished.</span>
-            <RerunButton runId={run.id} mode="restart" />
-          </>
-        )}
-      </div>
-      {status !== "queued" && <RunTranscript events={live} status={status} startingLabel="Starting the check…" className="h-64" />}
-      {status === "failed" && !run.claudeCodeError && (
-        <Alert variant="destructive">
-          <AlertTitle>The AI ATS check failed</AlertTitle>
-          <AlertDescription className="whitespace-pre-wrap">{run.error}</AlertDescription>
-        </Alert>
-      )}
-      {status === "failed" && run.claudeCodeError && <ClaudeCodeErrorAlert error={run.claudeCodeError} />}
     </div>
   );
 }
@@ -193,7 +153,7 @@ export function AiAtsSection({
           {message && <p className="text-sm text-destructive">{message}</p>}
         </div>
         {claudeCodeError && <ClaudeCodeErrorAlert error={claudeCodeError} />}
-        {run && <RunProgress key={run.id} run={run} events={events} />}
+        {run && <RunProgress key={run.id} run={run} events={events} labels={RUN_LABELS} />}
         {check ? <CheckResult check={check} stale={stale} /> : !run && <p className="text-sm text-muted-foreground">No AI ATS check yet.</p>}
       </CardContent>
     </Card>
