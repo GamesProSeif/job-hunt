@@ -236,7 +236,10 @@ export function createScheduler({
 
     void (async () => {
       if (kind.usesClaudeCode) {
+        // The check is not running time: keep it out of the run's timeout.
+        budget.pause();
         const claudeCode = await checkClaude();
+        budget.resume();
         if (!claudeCode.ok) {
           throw new RunFailure(claudeCode.error.message, { claudeCodeError: claudeCode.error } satisfies ClaudeCodeFailureResult);
         }

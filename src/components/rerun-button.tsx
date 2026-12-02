@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { RefreshCwIcon, RotateCcwIcon } from "lucide-react";
 import { restartRunAction, runAgainAction } from "@/app/runs/actions";
+import { announceRunsChanged } from "@/components/runs-changed";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -19,6 +20,7 @@ export function RerunButton({ runId, mode, size = "sm" }: { runId: number; mode:
     startTransition(async () => {
       const result = await (restart ? restartRunAction(runId) : runAgainAction(runId));
       if (result.status === "error") setError(result.message);
+      else announceRunsChanged();
     });
   }
 
