@@ -10,6 +10,8 @@
 - **Region**: a named area a remote target may allow work from (e.g. EMEA, Gulf, Latin America). A label only, not a list of countries. "Worldwide" is not a region.
 - **Matched target**: the location target a lead was found for. A lead that matches none is dropped.
 - **Work mode**: remote, hybrid or on-site.
-- **Agent run**: one stored run of a Claude agent in the app (lead search, tailoring, AI ATS check, cover letter, setup extraction). Can pause waiting for the user's answers, be interrupted and restarted.
+- **Agent run**: one stored run of a Claude agent in the app (lead search, tailoring, AI ATS check, cover letter, setup extraction). Has a kind and a status: queued, running, waiting (for the user's answers), succeeded, failed, cancelled or interrupted (the app closed while it was queued, running or waiting). Active means running or waiting; a run that would exceed the limits (one active run per kind, two overall) is queued.
+- **Restart**: starting an interrupted agent run again from scratch, as a new attempt of the same run, with every answer already given in its prompt so nothing is asked twice. It does not resume the earlier session; work done before the interruption is lost.
+- **Run event**: one thing an agent run did, stored in order with the run (text, reasoning, tool call or result, plan, step done, question, answer, status). Our own type, not the Claude SDK's messages.
 - **Lead**: a job posting found by a lead search run.
 - **Draft application**: an application made from a lead that has not been submitted yet.
