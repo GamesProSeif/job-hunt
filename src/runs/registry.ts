@@ -1,4 +1,5 @@
 import type { Db } from "@/db/client";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
 import type { RunEventInput } from "./types";
 
 /** What a running run's code gets from the framework. */
@@ -14,7 +15,18 @@ export type RunContext = {
    * budget stops counting. Used by `ask_user` (not built yet); nothing else needs it.
    */
   setWaiting(waiting: boolean): void;
+  /** The user's Claude Code, as found when the run left the queue. Set for a kind with `usesClaudeCode`. */
+  claudeCode?: { path: string; version: string };
 };
+
+/** What a run's `result` holds when it failed because Claude Code was missing or too old when the run left the queue. */
+export type ClaudeCodeFailureResult = { claudeCodeError: ClaudeCodeError };
+
+/** The typed Claude Code error a failed run stored (see `ClaudeCodeFailureResult`), if that is why it failed. */
+export function claudeCodeErrorOf(run: { result: unknown }): ClaudeCodeError | null {
+  const error = (run.result as Partial<ClaudeCodeFailureResult> | null)?.claudeCodeError;
+  return error && (error.kind === "missing" || error.kind === "outdated") ? error : null;
+}
 
 /** Throw this from `execute` to fail the run with a message, keeping a partial `result` (e.g. what was dropped). */
 export class RunFailure extends Error {
@@ -40,6 +52,12 @@ export type RunKind<Input = unknown> = {
   pluralLabel: string;
   /** How long the run may spend running (not queued or waiting) before it is failed. */
   timeoutMs: number;
+  /**
+   * The kind calls the user's Claude Code. The scheduler then checks it when the run leaves the queue: on failure the run
+   * fails with the typed error (in `result.claudeCodeError`), else `ctx.claudeCode` is set. The kind reads its own model
+   * from the task registry (`getTaskModel`).
+   */
+  usesClaudeCode?: boolean;
   /**
    * Do the work: record events with `ctx.emit`, resolve with the run's result (stored as `runs.result`), or throw
    * (a `RunFailure` to keep a partial result). Called when the run leaves the queue, with its stored input.

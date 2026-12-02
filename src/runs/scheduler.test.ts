@@ -354,3 +354,68 @@ describe("after a restart", () => {
     expect([statusOf(left.id), statusOf(queued.id), statusOf(fresh.id)]).toEqual(["interrupted", "interrupted", "running"]);
   });
 });
+
+describe("the Claude Code check when a run leaves the queue", () => {
+  const missing = { kind: "missing" as const, message: "Claude Code is not installed.", installCommand: "curl x | bash" };
+  const found = async () => ({ ok: true as const, path: "/opt/claude", version: "2.1.332" });
+
+  function claudeKind(id: string) {
+    const kind = controllableKind(id);
+    return { ...kind, kind: { ...kind.kind, usesClaudeCode: true } };
+  }
+
+  it("fails a queued run with the typed error when Claude Code went missing while it waited, and starts the next", async () => {
+    const a = claudeKind("a");
+    const b = controllableKind("b");
+    let check: () => Promise<Awaited<ReturnType<typeof found>> | { ok: false; error: typeof missing }> = found;
+    const scheduler = createScheduler({ db, kinds: createRunKindRegistry([a.kind, b.kind]), clock, checkClaude: () => check() });
+    const first = scheduler.start("a");
+    const queued = scheduler.start("a");
+    await flush();
+    expect(a.runs.get(first.id)!.ctx.claudeCode).toEqual({ path: "/opt/claude", version: "2.1.332" });
+    check = async () => ({ ok: false, error: missing });
+
+    a.runs.get(first.id)!.resolve();
+    await flush();
+
+    expect(getRun(db, queued.id)).toMatchObject({ status: "failed", error: missing.message, result: { claudeCodeError: missing } });
+    expect(a.runs.has(queued.id)).toBe(false);
+    expect(listRunEvents(db, queued.id).at(-1)).toMatchObject({ type: "status", state: "failed", message: missing.message });
+  });
+
+  it("frees the slot of a run that failed the check, so the next queued run starts", async () => {
+    const a = claudeKind("a");
+    const b = controllableKind("b");
+    const checks = [{ ok: false as const, error: missing }, { ok: true as const, path: "/p", version: "2.1.332" }];
+    const scheduler = createScheduler({ db, kinds: createRunKindRegistry([a.kind, b.kind]), clock, checkClaude: async () => checks.shift()! });
+
+    const failing = scheduler.start("a");
+    const queued = scheduler.start("a");
+    await flush();
+
+    expect(statusOf(failing.id)).toBe("failed");
+    expect(statusOf(queued.id)).toBe("running");
+    expect(a.runs.has(queued.id)).toBe(true);
+  });
+
+  it("does not check a kind that does not use Claude Code", () => {
+    const b = controllableKind("b");
+    const scheduler = createScheduler({ db, kinds: createRunKindRegistry([b.kind]), clock, checkClaude: async () => { throw new Error("checked"); } });
+
+    const run = scheduler.start("b");
+
+    expect(b.runs.has(run.id)).toBe(true);
+  });
+
+  it("does not start a run cancelled while it was being checked", async () => {
+    const a = claudeKind("a");
+    const scheduler = createScheduler({ db, kinds: createRunKindRegistry([a.kind]), clock, checkClaude: found });
+
+    const run = scheduler.start("a");
+    scheduler.cancel(run.id);
+    await flush();
+
+    expect(statusOf(run.id)).toBe("cancelled");
+    expect(a.runs.has(run.id)).toBe(false);
+  });
+});

@@ -41,6 +41,10 @@ export type DismissedLead = Pick<Lead, "company" | "role" | "postingUrl">;
  * `signal` (aborted when the run is cancelled or times out) and `onEvent` to record run events as it goes.
  */
 export type LeadsAgentInput = {
+  /** The user's Claude Code, as the run's dequeue-time check found it. */
+  executablePath: string;
+  /** The lead search task's model (`getTaskModel`). */
+  model: string;
   cv: Cv;
   preferences: SearchPreferences;
   dismissed: DismissedLead[];

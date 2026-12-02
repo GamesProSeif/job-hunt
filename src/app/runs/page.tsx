@@ -1,6 +1,7 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { connection } from "next/server";
 import { getDb } from "@/db/client";
+import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { CancelRunButton } from "@/components/cancel-run-button";
 import { LoadingBlock } from "@/components/loading-block";
 import { RefreshWhileActive } from "@/components/refresh-while-active";
@@ -55,7 +56,8 @@ async function Runs() {
               {runs.map((run) => {
                 const summary = toRunSummary(run, positions);
                 return (
-                  <TableRow key={run.id}>
+                  <Fragment key={run.id}>
+                  <TableRow>
                     <TableCell className="pl-3">
                       <span className="font-medium">{runKinds.get(run.kind)?.label ?? run.kind}</span>
                       <span className="text-muted-foreground"> #{run.id}</span>
@@ -75,6 +77,14 @@ async function Runs() {
                       {(run.status === "queued" || isActiveStatus(run.status)) && <CancelRunButton runId={run.id} />}
                     </TableCell>
                   </TableRow>
+                  {summary.claudeCodeError && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="whitespace-normal pl-3">
+                        <ClaudeCodeErrorAlert error={summary.claudeCodeError} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 );
               })}
             </TableBody>

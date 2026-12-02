@@ -1,3 +1,5 @@
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import { claudeCodeErrorOf } from "./registry";
 import type { Run } from "./store";
 import type { RunStatus } from "./types";
 
@@ -11,6 +13,8 @@ export type RunSummary = {
   startedAt: string | null;
   finishedAt: string | null;
   error: string | null;
+  /** Set when the run failed because Claude Code was missing or outdated when it left the queue. */
+  claudeCodeError: ClaudeCodeError | null;
   /** Place in the queue from 1, oldest first; null unless queued. */
   queuePosition: number | null;
 };
@@ -24,6 +28,7 @@ export function toRunSummary(run: Run, positions: ReadonlyMap<number, number>): 
     startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,
     error: run.error,
+    claudeCodeError: claudeCodeErrorOf(run),
     queuePosition: positions.get(run.id) ?? null,
   };
 }

@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
 import { runKinds } from "./kinds";
+import { requestRun, type RequestRunResult } from "./request";
 import { createScheduler, type Scheduler } from "./scheduler";
 import { sweepInterruptedRuns } from "./store";
 
@@ -26,4 +27,9 @@ export function startRun(kindId: string, input?: unknown) {
 /** Cancel a queued, running or waiting run. */
 export function cancelRun(runId: number) {
   return getScheduler().cancel(runId);
+}
+
+/** Like `startRun`, but first checks Claude Code for a kind that uses it: on failure no run is created. */
+export function requestRunOfKind(kindId: string, input?: unknown): Promise<RequestRunResult> {
+  return requestRun({ scheduler: getScheduler(), kinds: runKinds }, kindId, input);
 }

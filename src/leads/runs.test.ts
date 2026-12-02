@@ -4,12 +4,13 @@ import { createSampleCvVersion } from "@/cv/test-fixtures";
 import { sampleSearchPreferences } from "./test-fixtures";
 import { openDb, type Db } from "@/db/client";
 import { createCvVersion, getCvVersion } from "@/cv/versions";
+import { setTaskModel } from "@/agent/task-models";
 import { saveSearchPreferences } from "./preferences";
 import { createRunKindRegistry } from "@/runs/registry";
 import { listRunEvents } from "@/runs/events";
 import { createScheduler } from "@/runs/scheduler";
 import { getRun, sweepInterruptedRuns } from "@/runs/store";
-import { runToCompletion } from "@/runs/test-support";
+import { claudeCodeFound, runToCompletion } from "@/runs/test-support";
 import { createLeadSearchKind } from "./lead-search";
 import { foldProgress } from "./progress";
 import { getLatestLeadsRun, leadSearchResult, listLeadGroups, listLeads, type LeadsAgent, type LeadsAgentInput } from "./runs";
@@ -45,6 +46,25 @@ function agentReturning(output: unknown): LeadsAgent & { calls: LeadsAgentInput[
   const calls: LeadsAgentInput[] = [];
   return Object.assign(async (input: LeadsAgentInput) => (calls.push(input), output), { calls });
 }
+
+describe("a leads run's Claude Code and model", () => {
+  it("gives the agent the Claude Code found and Sonnet by default", async () => {
+    const agent = agentReturning([]);
+
+    await runLeadsSearch(db, agent);
+
+    expect(agent.calls[0]).toMatchObject({ executablePath: "/usr/bin/claude", model: "claude-sonnet-5-5" });
+  });
+
+  it("gives the agent the model chosen for lead search", async () => {
+    setTaskModel(db, "lead-search", "claude-haiku-5-5");
+    const agent = agentReturning([]);
+
+    await runLeadsSearch(db, agent);
+
+    expect(agent.calls[0].model).toBe("claude-haiku-5-5");
+  });
+});
 
 describe("a leads run", () => {
   it("stores the agent's leads and lists them by fit score, best first", async () => {
@@ -199,6 +219,7 @@ describe("a leads run", () => {
     const second = agentReturning([beta]);
     const scheduler = createScheduler({
       db,
+      checkClaude: claudeCodeFound,
       kinds: createRunKindRegistry([createLeadSearchKind((input) => (calls++ === 0 ? first(input) : second(input)))]),
     });
     let calls = 0;
@@ -206,6 +227,7 @@ describe("a leads run", () => {
     const running = scheduler.start("lead-search");
     const queued = scheduler.start("lead-search");
     expect([running.status, queued.status]).toEqual(["running", "queued"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getLatestLeadsRun(db)).toMatchObject({ id: queued.id, status: "queued" });
 
     finishFirst();
@@ -217,7 +239,7 @@ describe("a leads run", () => {
   });
 
   it("is interrupted, with its partial leads kept out, when the app was closed during it", () => {
-    const run = createScheduler({ db, kinds: createRunKindRegistry([createLeadSearchKind(() => new Promise(() => {}))]) }).start("lead-search");
+    const run = createScheduler({ db, checkClaude: claudeCodeFound, kinds: createRunKindRegistry([createLeadSearchKind(() => new Promise(() => {}))]) }).start("lead-search");
 
     sweepInterruptedRuns(db);
 
@@ -229,9 +251,11 @@ describe("a leads run", () => {
     let release!: (output: unknown) => void;
     const scheduler = createScheduler({
       db,
+      checkClaude: claudeCodeFound,
       kinds: createRunKindRegistry([createLeadSearchKind(() => new Promise((resolve) => (release = resolve)))]),
     });
     const run = scheduler.start("lead-search");
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     scheduler.cancel(run.id);
     release([acme]);

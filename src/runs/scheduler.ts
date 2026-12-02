@@ -1,8 +1,9 @@
+import { checkClaudeCode, type ClaudeCodeCheck } from "@/agent/claude-code-check";
 import type { Db } from "@/db/client";
 import { startRunBudget, type RunBudget } from "./budget";
 import { systemClock, type Clock } from "./clock";
 import { appendRunEvent } from "./events";
-import { RunFailure, type RunContext, type RunKind, type RunKindRegistry } from "./registry";
+import { RunFailure, type ClaudeCodeFailureResult, type RunContext, type RunKind, type RunKindRegistry } from "./registry";
 import { createRun, getRun, listRunsWithStatus, updateRun, type Run } from "./store";
 import { isActiveStatus, isFinalStatus, type RunEventInput, type RunStatus } from "./types";
 
@@ -41,11 +42,14 @@ export function createScheduler({
   kinds,
   clock = systemClock,
   limits = RUN_LIMITS,
+  checkClaude = checkClaudeCode,
 }: {
   db: Db;
   kinds: RunKindRegistry;
   clock?: Clock;
   limits?: RunLimits;
+  /** Checks the user's Claude Code when a run of a kind with `usesClaudeCode` leaves the queue; injected in tests. */
+  checkClaude?: () => Promise<ClaudeCodeCheck>;
 }): Scheduler {
   const live = new Map<number, LiveRun>();
 
@@ -116,7 +120,18 @@ export function createScheduler({
       },
     };
 
-    void (async () => kind.execute(ctx, run.input))().then(
+    void (async () => {
+      if (kind.usesClaudeCode) {
+        const claudeCode = await checkClaude();
+        if (!claudeCode.ok) {
+          throw new RunFailure(claudeCode.error.message, { claudeCodeError: claudeCode.error } satisfies ClaudeCodeFailureResult);
+        }
+        // Cancelled or out of time while checking: do not start.
+        if (!live.has(run.id)) return undefined;
+        ctx.claudeCode = { path: claudeCode.path, version: claudeCode.version };
+      }
+      return kind.execute(ctx, run.input);
+    })().then(
       (result) => {
         if (settle(run.id, "succeeded", { result: result ?? null })) drain();
       },
