@@ -6,7 +6,9 @@
 - **List section**: a CV section with a heading of the user's choice and entries of a title, an optional subtitle, an optional date or date range and bullets. For certifications, awards, publications, volunteering and so on.
 - **Languages section**: a CV section listing the languages a person speaks, each with an optional proficiency.
 - **Page limit**: the most pages a CV version may render to, 1 or 2, chosen by the user.
-- **Location target**: one place the person is looking for work: remote (worldwide, or chosen regions or countries), or on-site/hybrid in a country, or in a city with an optional radius. Each has an optional minimum salary and currency.
+- **Location target**: one place the person is looking for work: remote (worldwide, or chosen regions or countries), or on-site and/or hybrid in a country, or in a city of a country (the city itself and its metropolitan area, not nearby cities). Each has an optional minimum yearly salary and currency. A person has at least one.
+- **Region**: a named area a remote target may allow work from (e.g. EMEA, Gulf, Latin America). A label only, not a list of countries. "Worldwide" is not a region.
+- **Matched target**: the location target a lead was found for. A lead that matches none is dropped.
 - **Work mode**: remote, hybrid or on-site.
 - **Agent run**: one stored run of a Claude agent in the app (lead search, tailoring, AI ATS check, cover letter, setup extraction). Can pause waiting for the user's answers, be interrupted and restarted.
 - **Lead**: a job posting found by a lead search run.
