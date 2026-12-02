@@ -6,7 +6,8 @@ import { after } from "next/server";
 import { ApplicationValidationError, todayIsoDate } from "@/applications/applications";
 import { getDb } from "@/db/client";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
-import { claudeLeadsAgent } from "@/leads/claude-agent";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import { prepareLeadsAgent } from "@/leads/claude-agent";
 import { saveSearchPreferences, SearchPreferencesValidationError, type SearchPreferencesField, type SearchPreferencesIssue } from "@/leads/preferences";
 import { fetchJobDescription } from "@/leads/job-description";
 import { finishLeadsRun, LeadsRunInProgressError, startLeadsRun } from "@/leads/runs";
@@ -60,7 +61,11 @@ export async function savePreferencesAction(_previous: PreferencesFormState, for
 }
 
 /** Whether a search started, or why not. */
-export type StartLeadsRunResult = { status: "started" } | { status: "error"; message: string };
+export type StartLeadsRunResult =
+  | { status: "started" }
+  | { status: "error"; message: string }
+  /** Claude Code is missing or too old; no run was created. */
+  | { status: "claude-code"; error: ClaudeCodeError };
 
 /**
  * Start a leads search. The agent runs after the response, so this returns at once; the leads page shows the run as
@@ -68,6 +73,8 @@ export type StartLeadsRunResult = { status: "started" } | { status: "error"; mes
  */
 export async function startLeadsRunAction(): Promise<StartLeadsRunResult> {
   const db = getDb();
+  const prepared = await prepareLeadsAgent(db);
+  if (!prepared.ok) return { status: "claude-code", error: prepared.error };
   let runId: number;
   try {
     runId = startLeadsRun(db).id;
@@ -77,7 +84,7 @@ export async function startLeadsRunAction(): Promise<StartLeadsRunResult> {
   }
   after(async () => {
     try {
-      await finishLeadsRun(db, runId, claudeLeadsAgent);
+      await finishLeadsRun(db, runId, prepared.agent);
     } catch (error) {
       // Only reached when even the failure could not be recorded; the run is marked interrupted after an hour.
       console.error(`Leads run ${runId} could not be recorded:`, error);

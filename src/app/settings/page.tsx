@@ -2,6 +2,8 @@ import { LoadingBlock } from "@/components/loading-block";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getDb } from "@/db/client";
+import { getTaskModel, TASKS, type ModelId, type TaskId } from "@/agent/task-models";
+import { TaskModelsForm } from "@/components/task-models-form";
 import { getPageLimit } from "@/settings/page-limit";
 import { PageHeader } from "@/components/app-shell";
 import { PageLimitForm } from "@/components/page-limit-form";
@@ -25,12 +27,32 @@ async function CvSettings() {
   );
 }
 
+async function ModelSettings() {
+  await connection();
+  const db = getDb();
+  const models = Object.fromEntries(TASKS.map((task) => [task.id, getTaskModel(db, task.id)])) as Record<TaskId, ModelId>;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Claude models</CardTitle>
+        <CardDescription>The model each task uses. Opus is the most capable, Haiku the fastest; a change applies from the next run.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <TaskModelsForm models={models} />
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <main className="space-y-6">
       <PageHeader title="Settings" />
       <Suspense fallback={<LoadingBlock />}>
         <CvSettings />
+      </Suspense>
+      <Suspense fallback={<LoadingBlock />}>
+        <ModelSettings />
       </Suspense>
     </main>
   );

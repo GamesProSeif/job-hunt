@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { sampleCv } from "@/cv/test-fixtures";
 import { parseCv } from "@/cv/schema";
 import { DEFAULT_SEARCH_PREFERENCES } from "./preferences";
-import { activityEvents, createClaudeLeadsAgent, MissingTokenError, progressToolHandlers, type QueryFn } from "./claude-agent";
+import { openDb } from "@/db/client";
+import { setTaskModel } from "@/agent/task-models";
+import { activityEvents, createClaudeLeadsAgent, MissingTokenError, prepareLeadsAgent, progressToolHandlers, type QueryFn } from "./claude-agent";
 import type { LeadsAgentEvent } from "./progress";
 
 const parsedCv = parseCv(sampleCv);
@@ -24,6 +26,7 @@ const input = {
   onEvent: () => {},
 };
 const TOKEN = "sk-ant-oat01-secret-token";
+const claude = { executablePath: "/usr/bin/claude", model: "claude-sonnet-5-5" };
 
 /** A fake `query` that records its call and yields `messages`. */
 function fakeQuery(messages: unknown[]): QueryFn & { calls: Parameters<QueryFn>[0][] } {
@@ -47,7 +50,7 @@ describe("the Claude leads agent", () => {
   it("returns the agent's structured output", async () => {
     const query = fakeQuery([{ type: "assistant" }, success({ leads: [{ company: "Acme" }] })]);
 
-    const output = await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    const output = await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     expect(output).toEqual({ leads: [{ company: "Acme" }] });
   });
@@ -55,7 +58,7 @@ describe("the Claude leads agent", () => {
   it("searches the web only, with the long-lived token and no API key", async () => {
     const query = fakeQuery([success({ leads: [] })]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: ` ${TOKEN}\n`, ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" } })(input);
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: ` ${TOKEN}\n`, ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" } })(input);
 
     const { options } = query.calls[0];
     expect(options?.tools).toEqual(["WebSearch", "WebFetch"]);
@@ -65,10 +68,18 @@ describe("the Claude leads agent", () => {
     expect(options?.outputFormat?.type).toBe("json_schema");
   });
 
+  it("runs the given Claude Code with the task's model", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+
+    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN }, executablePath: "/opt/claude", model: "claude-haiku-5-5" })(input);
+
+    expect(query.calls[0].options).toMatchObject({ pathToClaudeCodeExecutable: "/opt/claude", model: "claude-haiku-5-5" });
+  });
+
   it("gives the agent the CV, every search preference and the leads the user dismissed", async () => {
     const query = fakeQuery([success({ leads: [] })]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     const { prompt } = query.calls[0];
     for (const text of ["Full-Stack Engineer (AI / LLM Applications)", "Europe/Berlin", "Globex", input.cv.header.name, "Initech: Prompt Engineer (https://initech.example/jobs/7)"]) {
@@ -79,7 +90,7 @@ describe("the Claude leads agent", () => {
   it("lists the location targets in order, numbered from 0, with their labels and minimums", async () => {
     const query = fakeQuery([success({ leads: [] })]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     const { prompt } = query.calls[0];
     expect(prompt).toContain("0. Remote · Worldwide (minimum 60,000 USD a year)");
@@ -92,7 +103,7 @@ describe("the Claude leads agent", () => {
   it("chooses sources by target kind, with no region-specific boards", async () => {
     const query = fakeQuery([success({ leads: [] })]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     const system = String(query.calls[0].options?.systemPrompt);
     for (const text of ["Who is hiring", "Wellfound", "career pages", "main job boards", "LinkedIn"]) expect(system).toContain(text);
@@ -102,7 +113,7 @@ describe("the Claude leads agent", () => {
 
   it("asks for time-zone overlap only when a target is remote", async () => {
     const query = fakeQuery([success({ leads: [] }), success({ leads: [] })]);
-    const agent = createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+    const agent = createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
     const inPerson = { ...input, preferences: { ...input.preferences, locationTargets: input.preferences.locationTargets.slice(1) } };
 
     await agent(input);
@@ -116,8 +127,8 @@ describe("the Claude leads agent", () => {
   it("refuses to run without the token, explaining how to set it up", async () => {
     const query = fakeQuery([]);
 
-    await expect(createClaudeLeadsAgent({ query, env: {} })(input)).rejects.toThrow(MissingTokenError);
-    await expect(createClaudeLeadsAgent({ query, env: {} })(input)).rejects.toThrow(/claude setup-token/);
+    await expect(createClaudeLeadsAgent({ ...claude, query, env: {} })(input)).rejects.toThrow(MissingTokenError);
+    await expect(createClaudeLeadsAgent({ ...claude, query, env: {} })(input)).rejects.toThrow(/claude setup-token/);
     expect(query.calls).toHaveLength(0);
   });
 
@@ -126,7 +137,7 @@ describe("the Claude leads agent", () => {
       { type: "result", subtype: "error_during_execution", is_error: true, errors: [`401 for token ${TOKEN}`] },
     ]);
 
-    const run = createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    const run = createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     await expect(run).rejects.toThrow("The leads agent stopped (error_during_execution): 401 for token [token]");
   });
@@ -136,7 +147,7 @@ describe("the Claude leads agent", () => {
       { type: "result", subtype: "success", is_error: true, result: "Failed to authenticate. API Error: 401 OAuth access token is invalid." },
     ]);
 
-    await expect(createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow(
+    await expect(createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow(
       "The leads agent failed: Failed to authenticate. API Error: 401 OAuth access token is invalid.",
     );
   });
@@ -146,7 +157,7 @@ describe("the Claude leads agent", () => {
       throw new Error(`spawn failed with ${TOKEN}`);
     }) as unknown as QueryFn;
 
-    await expect(createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow("spawn failed with [token]");
+    await expect(createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow("spawn failed with [token]");
   });
 
   it("gives up after the time limit, saying so", async () => {
@@ -157,7 +168,7 @@ describe("the Claude leads agent", () => {
 
     vi.useFakeTimers();
 
-    const run = createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    const run = createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
     const settled = expect(run).rejects.toThrow("The leads agent did not finish within 20 minutes.");
     await vi.advanceTimersByTimeAsync(20 * 60_000);
     await settled;
@@ -166,7 +177,7 @@ describe("the Claude leads agent", () => {
   it("asks for each lead's fields without the rules, so an invalid lead is dropped on its own", async () => {
     const query = fakeQuery([success({ leads: [] })]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     const schema = JSON.stringify(query.calls[0].options?.outputFormat?.schema);
     expect(schema).toContain('"postingUrl"');
@@ -180,7 +191,7 @@ describe("the Claude leads agent", () => {
   it("fails when the agent ends without a result", async () => {
     const query = fakeQuery([{ type: "assistant" }]);
 
-    await expect(createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow(
+    await expect(createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input)).rejects.toThrow(
       "The leads agent ended without a result.",
     );
   });
@@ -197,7 +208,7 @@ describe("the leads agent's progress", () => {
       success({ leads: [] }),
     ]);
 
-    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, onEvent: (event) => events.push(event) });
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, onEvent: (event) => events.push(event) });
 
     expect(events).toEqual([
       { type: "activity", kind: "search", detail: "remote AI engineer EMEA" },
@@ -225,5 +236,33 @@ describe("the leads agent's progress", () => {
     expect(events).toEqual([{ type: "plan", steps: ["HN", "Wellfound"] }, { type: "step-done", step: 1 }]);
     expect(done.isError).toBeUndefined();
     expect(outside).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("no step 2") }] });
+  });
+});
+
+describe("preparing the leads agent", () => {
+  const found = async () => ({ ok: true as const, path: "/opt/claude", version: "2.1.332" });
+
+  it("uses the found Claude Code and Sonnet by default", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+    const prepared = await prepareLeadsAgent(openDb(":memory:"), { check: found, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+    if (!prepared.ok) throw new Error("expected ok");
+    await prepared.agent(input);
+    expect(query.calls[0].options).toMatchObject({ pathToClaudeCodeExecutable: "/opt/claude", model: "claude-sonnet-5-5" });
+  });
+
+  it("uses the model chosen for lead search", async () => {
+    const db = openDb(":memory:");
+    setTaskModel(db, "lead-search", "claude-haiku-5-5");
+    const query = fakeQuery([success({ leads: [] })]);
+    const prepared = await prepareLeadsAgent(db, { check: found, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+    if (!prepared.ok) throw new Error("expected ok");
+    await prepared.agent(input);
+    expect(query.calls[0].options?.model).toBe("claude-haiku-5-5");
+  });
+
+  it("returns the typed error and builds no agent when Claude Code fails the check", async () => {
+    const error = { kind: "missing" as const, message: "m", installCommand: "c" };
+    const prepared = await prepareLeadsAgent(openDb(":memory:"), { check: async () => ({ ok: false, error }) });
+    expect(prepared).toEqual({ ok: false, error });
   });
 });

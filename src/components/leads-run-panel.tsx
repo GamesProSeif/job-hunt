@@ -4,6 +4,8 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon, CircleIcon, Loader2Icon, SearchIcon } from "lucide-react";
 import { startLeadsRunAction } from "@/app/leads/actions";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { estimateProgress, type LeadRunProgress } from "@/leads/progress";
 import type { LeadsRunSnapshot } from "@/leads/run-events";
 import type { DroppedLead, LeadRunStatus } from "@/leads/schema";
@@ -157,13 +159,16 @@ function DroppedLeads({ dropped }: { dropped: DroppedLead[] }) {
 export function LeadsRunPanel({ run }: { run: LeadsRunSummary | null }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [claudeCodeError, setClaudeCodeError] = useState<ClaudeCodeError | null>(null);
   const running = run?.status === "running";
 
   function start() {
     setError(null);
+    setClaudeCodeError(null);
     startTransition(async () => {
       const result = await startLeadsRunAction();
       if (result.status === "error") setError(result.message);
+      if (result.status === "claude-code") setClaudeCodeError(result.error);
     });
   }
 
@@ -189,6 +194,7 @@ export function LeadsRunPanel({ run }: { run: LeadsRunSummary | null }) {
           <AlertDescription>{run.error}</AlertDescription>
         </Alert>
       )}
+      {claudeCodeError && <ClaudeCodeErrorAlert error={claudeCodeError} />}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

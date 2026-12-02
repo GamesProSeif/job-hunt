@@ -4,6 +4,10 @@ import type { LeadsAgentEvent } from "./progress";
 import type { LeadsAgent, LeadsAgentInput } from "./runs";
 import { targetLabel, type LocationTarget } from "./locations";
 import { LEADS_OUTPUT_JSON_SCHEMA } from "./schema";
+import { buildAgentOptions } from "@/agent/agent-options";
+import { checkClaudeCode, type ClaudeCodeCheck, type ClaudeCodeError } from "@/agent/claude-code-check";
+import { getTaskModel } from "@/agent/task-models";
+import type { Db } from "@/db/client";
 
 /** The Agent SDK's `query`, as the agent calls it; injected in tests so they run without the network. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
@@ -19,7 +23,6 @@ export class MissingTokenError extends Error {
   }
 }
 
-const MODEL = "claude-opus-5-5";
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_TURNS = 60;
 const WEB_TOOLS = ["WebSearch", "WebFetch"];
@@ -209,26 +212,36 @@ async function runQuery(
  * token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN` in `env`). Its errors never include the token.
  */
 export function createClaudeLeadsAgent({
+  executablePath,
+  model,
   query,
   env = process.env,
-}: { query?: QueryFn; env?: Record<string, string | undefined> } = {}): LeadsAgent {
+}: {
+  /** The user's Claude Code, from `checkClaudeCode`. */
+  executablePath: string;
+  /** The lead search task's model (`getTaskModel`). */
+  model: string;
+  query?: QueryFn;
+  env?: Record<string, string | undefined>;
+}): LeadsAgent {
   return async (input) => {
     const token = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
     if (!token) throw new MissingTokenError();
-    const options: Options = {
-      model: MODEL,
-      systemPrompt: SYSTEM_PROMPT,
-      tools: WEB_TOOLS,
-      mcpServers: { [PROGRESS_SERVER]: await progressServer(input.onEvent) },
-      allowedTools: [...WEB_TOOLS, ...PROGRESS_TOOLS],
-      permissionMode: "dontAsk",
-      settingSources: [],
-      persistSession: false,
-      maxTurns: MAX_TURNS,
-      outputFormat: { type: "json_schema", schema: LEADS_OUTPUT_JSON_SCHEMA },
-      env: agentEnv(env, token),
-      abortController: new AbortController(),
-    };
+    const options: Options = buildAgentOptions({
+      executablePath,
+      model,
+      extra: {
+        systemPrompt: SYSTEM_PROMPT,
+        tools: WEB_TOOLS,
+        mcpServers: { [PROGRESS_SERVER]: await progressServer(input.onEvent) },
+        allowedTools: [...WEB_TOOLS, ...PROGRESS_TOOLS],
+        permissionMode: "dontAsk",
+        maxTurns: MAX_TURNS,
+        outputFormat: { type: "json_schema", schema: LEADS_OUTPUT_JSON_SCHEMA },
+        env: agentEnv(env, token),
+        abortController: new AbortController(),
+      },
+    });
     const timeout = setTimeout(() => options.abortController?.abort(), TIMEOUT_MS);
     try {
       return await runQuery(query, buildPrompt(input), options, input.onEvent);
@@ -244,5 +257,20 @@ export function createClaudeLeadsAgent({
   };
 }
 
-/** The leads agent the app runs. */
-export const claudeLeadsAgent: LeadsAgent = createClaudeLeadsAgent();
+/**
+ * Check the user's Claude Code and build the leads agent with it and the lead search task's model. Called when a
+ * search is requested, and again when a queued search leaves the queue; on failure the typed error says what to do.
+ */
+export async function prepareLeadsAgent(
+  db: Db,
+  {
+    check = checkClaudeCode,
+    env,
+    query,
+  }: { check?: () => Promise<ClaudeCodeCheck>; env?: Record<string, string | undefined>; query?: QueryFn } = {},
+): Promise<{ ok: true; agent: LeadsAgent } | { ok: false; error: ClaudeCodeError }> {
+  const claudeCode = await check();
+  if (!claudeCode.ok) return claudeCode;
+  const model = getTaskModel(db, "lead-search");
+  return { ok: true, agent: createClaudeLeadsAgent({ executablePath: claudeCode.path, model, env, query }) };
+}
