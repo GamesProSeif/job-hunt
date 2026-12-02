@@ -16,11 +16,17 @@ export function getRun(db: Db, id: number): Run | undefined {
 /** Store a run. `startedAt` is set when it is stored already running. */
 export function createRun(
   db: Db,
-  { kind, status, input = null, now = new Date() }: { kind: string; status: "queued" | "running"; input?: unknown; now?: Date },
+  {
+    kind,
+    status,
+    input = null,
+    now = new Date(),
+    restartedFromId = null,
+  }: { kind: string; status: "queued" | "running"; input?: unknown; now?: Date; restartedFromId?: number | null },
 ): Run {
   return db
     .insert(runs)
-    .values({ kind, status, input: input ?? null, createdAt: now, startedAt: status === "running" ? now : null })
+    .values({ kind, status, input: input ?? null, createdAt: now, startedAt: status === "running" ? now : null, restartedFromId })
     .returning()
     .get();
 }
@@ -43,6 +49,11 @@ export function listRunsWithStatus(db: Db, ...statuses: RunStatus[]): Run[] {
 /** Change a run's columns; returns it as updated. */
 export function updateRun(db: Db, id: number, changes: Partial<Pick<Run, "status" | "startedAt" | "finishedAt" | "error" | "result">>): Run {
   return db.update(runs).set(changes).where(eq(runs.id, id)).returning().get();
+}
+
+/** The run that restarts `id`, if it was restarted. */
+export function getRestartOf(db: Db, id: number): Run | undefined {
+  return db.select().from(runs).where(eq(runs.restartedFromId, id)).limit(1).get();
 }
 
 /** Delete a run; its events go with it, and the leads it found stay, unlinked from it. */

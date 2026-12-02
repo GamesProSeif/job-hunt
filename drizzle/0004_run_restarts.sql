@@ -1,0 +1,1 @@
+ALTER TABLE `runs` ADD `restarted_from_id` integer REFERENCES runs(id) ON UPDATE no action ON DELETE set null;

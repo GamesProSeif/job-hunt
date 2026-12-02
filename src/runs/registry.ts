@@ -1,5 +1,6 @@
 import type { Db } from "@/db/client";
 import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import type { AnsweredQuestion, AskQuestion, AskResult } from "./questions";
 import type { RunEventInput } from "./types";
 
 /** What a running run's code gets from the framework. */
@@ -12,9 +13,21 @@ export type RunContext = {
   emit(event: RunEventInput): void;
   /**
    * Mark the run waiting for the user (true) or running again (false). A waiting run keeps its slot, and its time
-   * budget stops counting. Used by `ask_user` (not built yet); nothing else needs it.
+   * budget stops counting. `ask` does this itself; nothing else needs it.
    */
   setWaiting(waiting: boolean): void;
+  /**
+   * Ask the user a batch of questions (the `ask_user` tool): stores `question` events, sets the run waiting and blocks
+   * until the user answers (`answer` events, then running again). Blank answers come back as `skipped`. A question
+   * already answered in an earlier attempt of this run (`priorAnswers`) is not asked again: it gets that answer.
+   * Rejects when the run is cancelled or times out while waiting.
+   */
+  ask(questions: AskQuestion[]): Promise<AskResult>;
+  /**
+   * Answers the user gave in earlier attempts of this run (a restart), oldest first; empty for a fresh run. The kind
+   * puts them in its prompt (`priorAnswersPrompt`), so the agent does not ask them again.
+   */
+  priorAnswers: readonly AnsweredQuestion[];
   /** The user's Claude Code, as found when the run left the queue. Set for a kind with `usesClaudeCode`. */
   claudeCode?: { path: string; version: string };
 };

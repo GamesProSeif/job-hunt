@@ -32,9 +32,9 @@ export type RunEventPayload =
   | { type: "plan"; steps: string[] }
   /** The agent finished a step of its plan, by index. */
   | { type: "step-done"; step: number }
-  /** The agent asked the user something; `id` pairs it with its `answer`. */
-  | { type: "question"; id: string; text: string; options?: string[] }
-  /** The user's answer to a question. */
+  /** The agent asked the user something; `id` pairs it with its `answer`. `options` are suggested answers. */
+  | { type: "question"; id: string; text: string; hint?: string; options?: string[] }
+  /** The user's answer to a question; blank `text` means the user skipped it. */
   | { type: "answer"; id: string; text: string }
   /**
    * The run changed state. `state` is a `RunStatus` for the framework's transitions (the last of these on a finished run

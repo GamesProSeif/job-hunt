@@ -29,6 +29,13 @@
       "when": 1796200245697,
       "tag": "0003_agent_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796201377688,
+      "tag": "0004_run_restarts",
+      "breakpoints": true
     }
   ]
 }

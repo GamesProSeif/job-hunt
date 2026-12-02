@@ -204,6 +204,8 @@ export const runs = sqliteTable(
     error: text("error"),
     /** What the run produced, as its kind defines it (lead search: leads found and added, leads dropped). */
     result: text("result", { mode: "json" }),
+    /** The interrupted run this one restarts (a new attempt of it, see the glossary); null for a run started afresh. */
+    restartedFromId: integer("restarted_from_id").references((): AnySQLiteColumn => runs.id, { onDelete: "set null" }),
   },
   (table) => [index("runs_status_idx").on(table.status)],
 );

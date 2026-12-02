@@ -18,6 +18,7 @@ const run = (kindId: string, status: RunStatus): Run => ({
   finishedAt: null,
   error: null,
   result: null,
+  restartedFromId: null,
 });
 
 describe("queue positions", () => {

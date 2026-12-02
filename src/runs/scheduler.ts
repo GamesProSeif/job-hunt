@@ -2,9 +2,10 @@ import { checkClaudeCode, type ClaudeCodeCheck } from "@/agent/claude-code-check
 import type { Db } from "@/db/client";
 import { startRunBudget, type RunBudget } from "./budget";
 import { systemClock, type Clock } from "./clock";
-import { appendRunEvent } from "./events";
+import { appendRunEvent, listRunEvents } from "./events";
+import { answeredQuestions, type AnsweredQuestion, type AskQuestion, type AskResult } from "./questions";
 import { RunFailure, type ClaudeCodeFailureResult, type RunContext, type RunKind, type RunKindRegistry } from "./registry";
-import { createRun, getRun, listRunsWithStatus, updateRun, type Run } from "./store";
+import { createRun, getRestartOf, getRun, listRunsWithStatus, updateRun, type Run } from "./store";
 import { isActiveStatus, isFinalStatus, type RunEventInput, type RunStatus } from "./types";
 
 /** At most this many active (running or waiting) runs of a kind, and in all. */
@@ -19,15 +20,49 @@ export class RunNotFoundError extends Error {
   }
 }
 
+/** The run was asked to restart or run again, but is not in a state that allows it. */
+export class NotRestartableError extends Error {
+  constructor(
+    readonly runId: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "NotRestartableError";
+  }
+}
+
+/** Answers were submitted for a run that is not waiting for any (it was cancelled, or already answered). */
+export class NotWaitingError extends Error {
+  constructor(readonly runId: number) {
+    super(`Run ${runId} is not waiting for an answer.`);
+    this.name = "NotWaitingError";
+  }
+}
+
+/** A batch of questions a run is blocked on. `submit` takes the user's answers by question event id. */
+type PendingAsk = { submit(answers: Readonly<Record<string, string>>): void };
+
 /** A run that is executing, in this process. */
-type LiveRun = { controller: AbortController; budget: RunBudget; kind: RunKind };
+type LiveRun = { controller: AbortController; budget: RunBudget; kind: RunKind; pending: PendingAsk | null };
 
 export type Scheduler = {
   /**
    * Store a run of `kindId` with `input` and start it, or leave it queued when starting it would exceed a limit.
    * Returns the stored run (status `running` or `queued`). Throws `UnknownRunKindError` for an unknown kind.
    */
-  start(kindId: string, input?: unknown): Run;
+  start(kindId: string, input?: unknown, options?: { restartedFromId?: number }): Run;
+  /**
+   * Answer the questions a waiting run asked: `answers` maps each question event's id to the user's text (blank or
+   * missing means skipped). Throws `RunNotFoundError`, or `NotWaitingError` when the run has no questions open.
+   */
+  answer(runId: number, answers: Readonly<Record<string, string>>): void;
+  /**
+   * Start a new attempt of an interrupted run, with its input and every answer given so far (in this run and the
+   * attempts it restarts), through the queue. Throws `NotRestartableError` unless the run is interrupted and not yet restarted.
+   */
+  restart(runId: number): Run;
+  /** Start a new run of the same kind and input as a failed or cancelled run, with no earlier answers. Throws `NotRestartableError` for other runs. */
+  runAgain(runId: number): Run;
   /** Cancel a queued, running or waiting run (a running one is aborted and frees its slot at once). Other runs are returned unchanged. */
   cancel(runId: number): Run;
 };
@@ -87,6 +122,20 @@ export function createScheduler({
     return true;
   }
 
+  /** The answers given in the attempts `run` restarts, oldest attempt first. */
+  function priorAnswersOf(run: Run): AnsweredQuestion[] {
+    const attempts: AnsweredQuestion[][] = [];
+    const seen = new Set([run.id]);
+    for (let id = run.restartedFromId; id !== null && !seen.has(id); ) {
+      const earlier = getRun(db, id);
+      if (!earlier) break;
+      seen.add(id);
+      attempts.unshift(answeredQuestions(listRunEvents(db, id)));
+      id = earlier.restartedFromId;
+    }
+    return attempts.flat();
+  }
+
   function launch(queued: Run) {
     const kind = kinds.require(queued.kind);
     const run = updateRun(db, queued.id, { status: "running", startedAt: now() });
@@ -99,7 +148,70 @@ export function createScheduler({
       controller.abort();
       if (settled) drain();
     });
-    live.set(run.id, { controller, budget, kind });
+    const entry: LiveRun = { controller, budget, kind, pending: null };
+    live.set(run.id, entry);
+    const priorAnswers = priorAnswersOf(run);
+    let questionCount = 0;
+
+    function ask(questions: AskQuestion[]): Promise<AskResult> {
+      return new Promise<AskResult>((resolve, reject) => {
+        if (controller.signal.aborted) return reject(new Error("The run was stopped."));
+        if (questions.length === 0) return reject(new Error("Ask at least one question."));
+        if (new Set(questions.map((question) => question.id)).size !== questions.length) return reject(new Error("Question ids must be unique within a call."));
+        if (entry.pending) return reject(new Error("The run is already waiting for answers."));
+
+        // A question answered in an earlier attempt is never asked again: it gets that answer.
+        const known = new Map<string, string | null>();
+        const open: AskQuestion[] = [];
+        for (const question of questions) {
+          const earlier = priorAnswers.find((prior) => prior.text === question.text);
+          if (earlier) known.set(question.id, earlier.answer);
+          else open.push(question);
+        }
+        const result = (given: ReadonlyMap<string, string | null>): AskResult => {
+          const answers: AskResult["answers"] = [];
+          const skipped: string[] = [];
+          for (const { id } of questions) {
+            const text = given.get(id) ?? null;
+            if (text === null) skipped.push(id);
+            else answers.push({ id, text });
+          }
+          return { answers, skipped };
+        };
+        if (open.length === 0) return resolve(result(known));
+
+        const eventIds = new Map(open.map((question) => [question.id, `q${++questionCount}`]));
+        for (const question of open) {
+          ctx.emit({
+            type: "question",
+            id: eventIds.get(question.id)!,
+            text: question.text,
+            ...(question.hint && { hint: question.hint }),
+            ...(question.suggestions?.length && { options: question.suggestions }),
+          });
+        }
+        const stop = () => {
+          entry.pending = null;
+          reject(new Error("The run was stopped while waiting for an answer."));
+        };
+        controller.signal.addEventListener("abort", stop, { once: true });
+        entry.pending = {
+          submit(answers) {
+            controller.signal.removeEventListener("abort", stop);
+            entry.pending = null;
+            const given = new Map(known);
+            for (const question of open) {
+              const text = (answers[eventIds.get(question.id)!] ?? "").trim();
+              ctx.emit({ type: "answer", id: eventIds.get(question.id)!, text });
+              given.set(question.id, text === "" ? null : text);
+            }
+            ctx.setWaiting(false);
+            resolve(result(given));
+          },
+        };
+        ctx.setWaiting(true);
+      });
+    }
 
     const ctx: RunContext = {
       db,
@@ -108,6 +220,8 @@ export function createScheduler({
       emit: (event) => {
         if (live.has(run.id)) record(run.id, event);
       },
+      ask,
+      priorAnswers,
       setWaiting: (waiting) => {
         const entry = live.get(run.id);
         if (!entry) return;
@@ -143,14 +257,38 @@ export function createScheduler({
   }
 
   return {
-    start(kindId, input) {
+    start(kindId, input, options) {
       kinds.require(kindId);
       // Anything older that could start already has (the queue is drained whenever a slot frees), so a fit means going first.
       const fits = canStart(kindId);
-      const run = createRun(db, { kind: kindId, status: fits ? "running" : "queued", input, now: now() });
+      const run = createRun(db, { kind: kindId, status: fits ? "running" : "queued", input, now: now(), restartedFromId: options?.restartedFromId ?? null });
       if (fits) launch(run);
       else record(run.id, { type: "status", state: "queued" });
       return getRun(db, run.id)!;
+    },
+
+    answer(runId, answers) {
+      if (!getRun(db, runId)) throw new RunNotFoundError(runId);
+      const pending = live.get(runId)?.pending;
+      if (!pending) throw new NotWaitingError(runId);
+      pending.submit(answers);
+    },
+
+    restart(runId) {
+      const run = getRun(db, runId);
+      if (!run) throw new RunNotFoundError(runId);
+      if (run.status !== "interrupted") throw new NotRestartableError(runId, `Only an interrupted run can be restarted; run ${runId} is ${run.status}.`);
+      if (getRestartOf(db, runId)) throw new NotRestartableError(runId, `Run ${runId} was already restarted.`);
+      return this.start(run.kind, run.input, { restartedFromId: run.id });
+    },
+
+    runAgain(runId) {
+      const run = getRun(db, runId);
+      if (!run) throw new RunNotFoundError(runId);
+      if (run.status !== "failed" && run.status !== "cancelled") {
+        throw new NotRestartableError(runId, `Only a failed or cancelled run can be run again; run ${runId} is ${run.status}.`);
+      }
+      return this.start(run.kind, run.input);
     },
 
     cancel(runId) {
