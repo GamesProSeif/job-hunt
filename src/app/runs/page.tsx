@@ -44,7 +44,7 @@ async function Runs() {
       <CardContent>
         <RefreshWhileActive active />
         {runs.length === 0 ? (
-          <p className="text-muted-foreground">No runs yet. Start a lead search from the Leads page.</p>
+          <p className="text-muted-foreground">No runs yet. Start a lead search from the Leads page, or an AI ATS check from an application.</p>
         ) : (
           <Table>
             <TableHeader>
@@ -62,7 +62,7 @@ async function Runs() {
                 const summary = toRunSummary(run, positions);
                 return (
                   <Fragment key={run.id}>
-                  <TableRow>
+                  <TableRow id={`run-${run.id}`}>
                     <TableCell className="pl-3">
                       <span className="font-medium">{runKinds.get(run.kind)?.label ?? run.kind}</span>
                       <span className="text-muted-foreground"> #{run.id}</span>

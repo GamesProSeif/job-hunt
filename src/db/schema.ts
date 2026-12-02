@@ -22,6 +22,14 @@ export const cvVersions = sqliteTable("cv_versions", {
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
+  /**
+   * When the version was last edited (name, target role or content); its creation time until then. An AI ATS check made
+   * before this is stale. The column's own default is a placeholder: every insert and edit sets it.
+   */
+  updatedAt: integer("updated_at", { mode: "timestamp" })
+    .notNull()
+    .default(sql`0`)
+    .$defaultFn(() => new Date()),
 });
 
 /**
@@ -145,7 +153,8 @@ export const settings = sqliteTable("settings", {
 
 /**
  * Claude's AI ATS check of an application's CV version against its job description: the requirements it found met
- * or missing. Separate from the rule-based ATS check, which is computed, not stored. The latest check is current.
+ * or missing, and a score. Separate from the structure checks, which are computed, not stored. The latest check is
+ * current; it is stale once the application uses another version or the version was edited after it.
  */
 export const aiAtsChecks = sqliteTable(
   "ai_ats_checks",

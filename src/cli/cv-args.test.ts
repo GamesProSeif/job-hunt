@@ -44,12 +44,11 @@ describe("parseCvArgs", () => {
     expect(parseCvArgs(["profile", "delete"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("delete") });
   });
 
-  it("parses ats with an optional job description from a file or stdin", () => {
+  it("parses ats with a version id, and rejects --job as unknown", () => {
     expect(parseCvArgs(["ats", "2"])).toEqual({ kind: "ats", id: 2 });
-    expect(parseCvArgs(["ats", "2", "--job", "jd.txt"])).toEqual({ kind: "ats", id: 2, job: { file: "jd.txt" } });
-    expect(parseCvArgs(["ats", "2", "--job", "-"])).toEqual({ kind: "ats", id: 2, job: "stdin" });
     expect(parseCvArgs(["ats"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("id") });
-    expect(parseCvArgs(["ats", "2", "--job"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("--job") });
+    expect(parseCvArgs(["ats", "2", "--job", "jd.txt"])).toMatchObject({ kind: "usage-error", message: expect.stringContaining("--job") });
+    expect(parseCvArgs(["ats", "2", "-j", "-"])).toMatchObject({ kind: "usage-error" });
   });
 
   it("explains usage mistakes instead of guessing", () => {

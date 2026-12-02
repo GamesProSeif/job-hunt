@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AtsReport } from "@/ats/check";
-import type { Keyword } from "@/ats/keywords";
 import { pageLimitProblem, pagesLabel } from "@/cv/page-limit";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -27,21 +26,8 @@ function Check({ label, passed, children }: { label: string; passed: boolean; ch
   );
 }
 
-function KeywordList({ keywords, variant }: { keywords: Keyword[]; variant: "secondary" | "destructive" }) {
-  if (keywords.length === 0) return <span className="text-sm text-muted-foreground">None</span>;
-  return (
-    <div className="flex flex-wrap gap-1">
-      {keywords.map((k) => (
-        <Badge key={k.term} variant={variant} title={k.category}>
-          {k.term}
-        </Badge>
-      ))}
-    </div>
-  );
-}
-
 function Results({ report }: { report: AtsReport }) {
-  const { structure, keywords } = report;
+  const { structure } = report;
   const pageProblem = pageLimitProblem(report.pageCount, report.pageLimit);
   return (
     <div className="space-y-4">
@@ -89,25 +75,6 @@ function Results({ report }: { report: AtsReport }) {
         </Check>
       </div>
 
-      {keywords && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 font-medium">
-            Keyword coverage
-            <Badge variant={keywords.score !== null && keywords.score < 60 ? "destructive" : "secondary"}>
-              {keywords.score === null ? "no keywords found" : `${keywords.score}%`}
-            </Badge>
-          </div>
-          <div className="space-y-1 text-sm">
-            <div>Matched</div>
-            <KeywordList keywords={keywords.matched} variant="secondary" />
-          </div>
-          <div className="space-y-1 text-sm">
-            <div>Missing</div>
-            <KeywordList keywords={keywords.missing} variant="destructive" />
-          </div>
-        </div>
-      )}
-
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Text the ATS reads ({pagesLabel(report.pageCount)})</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-md border bg-muted p-3 whitespace-pre-wrap">{report.text}</pre>
@@ -116,19 +83,21 @@ function Results({ report }: { report: AtsReport }) {
   );
 }
 
-/** Runs the ATS check on a CV version's PDF, optionally against a pasted job description, and shows the results. */
-export function AtsCheckPanel({ versionId }: { versionId: number }) {
-  const [jobDescription, setJobDescription] = useState("");
-  const [state, setState] = useState<CheckState>({ status: "idle" });
+/**
+ * Runs the structure checks and page count on a CV version's PDF and shows the results: when the button is pressed, or
+ * on mount with `autoRun`. Key it by the version (and its last edit) so a changed version is checked again.
+ */
+export function AtsCheckPanel({ versionId, autoRun = false }: { versionId: number; autoRun?: boolean }) {
+  const [state, setState] = useState<CheckState>(autoRun ? { status: "checking" } : { status: "idle" });
 
   async function runCheck() {
     setState({ status: "checking" });
+    await check();
+  }
+
+  async function check() {
     try {
-      const response = await fetch(`/cv/${versionId}/ats`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobDescription }),
-      });
+      const response = await fetch(`/cv/${versionId}/ats`, { method: "POST" });
       if (!response.ok) throw new Error(await response.text());
       setState({ status: "done", report: (await response.json()) as AtsReport });
     } catch (error) {
@@ -136,26 +105,25 @@ export function AtsCheckPanel({ versionId }: { versionId: number }) {
     }
   }
 
+  useEffect(() => {
+    if (!autoRun) return;
+    void check();
+    // Once, on mount: a different version or edit remounts the panel (see the doc comment).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>ATS check</CardTitle>
+        <CardTitle>Structure checks</CardTitle>
         <CardDescription>
-          Reads the text back out of this version&apos;s PDF the way an applicant tracking system would. Paste a job
-          description to score keyword coverage.
+          Reads the text back out of this version&apos;s PDF the way an applicant tracking system would, and checks it
+          against the page limit. How well it covers a job&apos;s requirements is the AI ATS check, on the application.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <textarea
-          aria-label="Job description"
-          placeholder="Paste the job description (optional)"
-          value={jobDescription}
-          onChange={(event) => setJobDescription(event.target.value)}
-          rows={6}
-          className="w-full rounded-md border bg-background p-2 text-sm"
-        />
         <Button onClick={runCheck} disabled={state.status === "checking"}>
-          {state.status === "checking" ? "Checking…" : "Run ATS check"}
+          {state.status === "checking" ? "Checking…" : "Run structure checks"}
         </Button>
         {state.status === "error" && (
           <Alert variant="destructive">

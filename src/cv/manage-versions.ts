@@ -102,7 +102,7 @@ export function updateCvVersionDetails(db: Db, id: number, details: CvVersionDet
   if (isCvVersionInUse(db, id)) throw new CvVersionInUseError(id);
   return db
     .update(cvVersions)
-    .set({ name, targetRole: details.targetRole.trim() || null })
+    .set({ name, targetRole: details.targetRole.trim() || null, updatedAt: new Date() })
     .where(eq(cvVersions.id, id))
     .returning()
     .get();
@@ -118,5 +118,5 @@ export function updateCvVersionContent(db: Db, id: number, input: CvInput): CvVe
   if (!parsed.success) throw new CvValidationError(parsed.issues);
   requireCvVersion(db, id);
   if (isCvVersionInUse(db, id)) throw new CvVersionInUseError(id);
-  return db.update(cvVersions).set({ cv: parsed.cv }).where(eq(cvVersions.id, id)).returning().get();
+  return db.update(cvVersions).set({ cv: parsed.cv, updatedAt: new Date() }).where(eq(cvVersions.id, id)).returning().get();
 }

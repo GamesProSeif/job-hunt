@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSampleCvVersion } from "@/cv/test-fixtures";
 import { openDb, type Db } from "@/db/client";
 import { eq } from "drizzle-orm";
@@ -122,6 +122,37 @@ describe("editing a CV version's content", () => {
     expect(error).toBeInstanceOf(CvValidationError);
     expect((error as CvValidationError).issues.map((i) => i.path)).toEqual(["header.name", "header.email"]);
     expect(getCvVersion(db, id)).toEqual(before);
+  });
+});
+
+describe("when a version was last edited", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("starts as the creation time, and moves on every edit of the content or the details", () => {
+    const [{ id }] = listCvVersions(db);
+    const created = getCvVersion(db, id)!;
+    expect(created.updatedAt.getTime()).toBeGreaterThanOrEqual(created.createdAt.getTime());
+    expect(created.updatedAt.getTime() - created.createdAt.getTime()).toBeLessThan(5000);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(created.updatedAt.getTime() + 60_000);
+    const afterContent = updateCvVersionContent(db, id, created.cv);
+    expect(afterContent.updatedAt.getTime()).toBe(created.updatedAt.getTime() + 60_000);
+
+    vi.setSystemTime(created.updatedAt.getTime() + 120_000);
+    const afterDetails = updateCvVersionDetails(db, id, { name: "Renamed", targetRole: "" });
+    expect(afterDetails.updatedAt.getTime()).toBe(created.updatedAt.getTime() + 120_000);
+    expect(listCvVersions(db)[0].updatedAt).toEqual(afterDetails.updatedAt);
+  });
+
+  it("is not moved by a refused edit", () => {
+    const [{ id }] = listCvVersions(db);
+    const before = getCvVersion(db, id)!;
+    createApplication(db, { company: "Acme", position: "P", channel: "C", appliedOn: "2026-11-30", cvVersionId: id });
+
+    expect(() => updateCvVersionContent(db, id, before.cv)).toThrow(CvVersionInUseError);
+
+    expect(getCvVersion(db, id)!.updatedAt).toEqual(before.updatedAt);
   });
 });
 

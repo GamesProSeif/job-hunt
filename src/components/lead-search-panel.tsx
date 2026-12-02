@@ -1,24 +1,18 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckIcon, CircleIcon, ListChecksIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { CancelRunButton } from "@/components/cancel-run-button";
+import { RunTranscript } from "@/components/run-transcript";
 import { RunQuestionsForm } from "@/components/run-questions-form";
 import { RunStatusBadge } from "@/components/run-status-badge";
 import { statusFromEvents, useRunEvents } from "@/components/use-run-events";
-import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Loader } from "@/components/ai-elements/loader";
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
-import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
-import { Task, TaskContent, TaskItem, TaskTrigger } from "@/components/ai-elements/task";
-import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/components/ai-elements/tool";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { estimateProgress, foldProgress } from "@/leads/progress";
 import type { DroppedLead } from "@/leads/schema";
 import { pendingQuestions } from "@/runs/questions";
-import { toDisplay, type DisplayItem, type DisplayPlan } from "@/runs/display";
-import { isActiveStatus, isFinalStatus, type RunEvent, type RunStatus } from "@/runs/types";
+import { isActiveStatus, type RunEvent, type RunStatus } from "@/runs/types";
 import type { RunSummary } from "@/runs/view";
 
 /** The latest lead search run, as the page passes it: the run, with what it found. */
@@ -52,127 +46,6 @@ function useNow(ticking: boolean): Date {
     return () => clearInterval(timer);
   }, [ticking]);
   return now;
-}
-
-/** A short label for a tool call: its name, and the query or page it is about. */
-function toolTitle(name: string, input: unknown): string {
-  const fields = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
-  const detail = [fields.query, fields.url, fields.file_path, fields.command, fields.pattern].find((value): value is string => typeof value === "string");
-  return detail ? `${name}: ${detail.length > 70 ? `${detail.slice(0, 69)}…` : detail}` : name;
-}
-
-function PlanTasks({ plan }: { plan: DisplayPlan }) {
-  const done = plan.steps.filter((step) => step.done).length;
-  return (
-    <Task defaultOpen>
-      <TaskTrigger title={`Search plan: ${done} of ${plan.steps.length} steps done`}>
-        <ListChecksIcon className="size-4" />
-        <span className="text-sm">
-          Search plan: {done} of {plan.steps.length} steps done
-        </span>
-      </TaskTrigger>
-      <TaskContent>
-        {plan.steps.map((step, index) => (
-          <TaskItem key={index} className="flex items-center gap-2">
-            {step.done ? <CheckIcon className="size-3.5 shrink-0 text-primary" aria-label="done" /> : <CircleIcon className="size-3.5 shrink-0" aria-label="to do" />}
-            <span className={step.done ? "line-through" : "text-foreground"}>{step.text}</span>
-          </TaskItem>
-        ))}
-      </TaskContent>
-    </Task>
-  );
-}
-
-function DisplayEntry({ item, plan, streaming }: { item: DisplayItem; plan: DisplayPlan | null; streaming: boolean }) {
-  switch (item.kind) {
-    case "message":
-      return (
-        <Message from="assistant">
-          <MessageContent>
-            <MessageResponse>{item.text}</MessageResponse>
-          </MessageContent>
-        </Message>
-      );
-    case "reasoning":
-      return (
-        <Reasoning isStreaming={streaming} defaultOpen={streaming}>
-          <ReasoningTrigger />
-          <ReasoningContent>{item.text}</ReasoningContent>
-        </Reasoning>
-      );
-    case "tool":
-      return (
-        <Tool>
-          <ToolHeader title={toolTitle(item.name, item.input)} state={item.state} />
-          <ToolContent>
-            {item.input !== null && item.input !== undefined && <ToolInput input={item.input} />}
-            <ToolOutput output={item.output} truncated={item.truncated} isError={item.state === "error"} />
-          </ToolContent>
-        </Tool>
-      );
-    case "plan":
-      return plan ? <PlanTasks plan={plan} /> : null;
-    case "question":
-      return (
-        <div className="space-y-2">
-          <Message from="assistant">
-            <MessageContent>
-              <p className="flex items-center gap-2 font-medium">
-                <MessageCircleQuestionIcon className="size-4 text-primary" />
-                {item.text}
-              </p>
-              {item.options.length > 0 && <p className="text-muted-foreground">Options: {item.options.join(", ")}</p>}
-              {item.answer === null && <p className="text-muted-foreground">No answer yet.</p>}
-            </MessageContent>
-          </Message>
-          {item.answer !== null && (
-            <Message from="user">
-              <MessageContent>
-                <MessageResponse>{item.answer}</MessageResponse>
-              </MessageContent>
-            </Message>
-          )}
-        </div>
-      );
-    case "answer":
-      return (
-        <Message from="user">
-          <MessageContent>
-            <MessageResponse>{item.text}</MessageResponse>
-          </MessageContent>
-        </Message>
-      );
-    case "status":
-      return (
-        <p className="text-center text-xs text-muted-foreground">
-          {item.state}
-          {item.message ? `: ${item.message}` : ""}
-        </p>
-      );
-  }
-}
-
-/** What the agent said and did, as a conversation that follows the newest entry. */
-function Transcript({ events, status }: { events: RunEvent[]; status: RunStatus }) {
-  const finished = isFinalStatus(status);
-  const { items, plan } = toDisplay(events, { finished });
-  const lastReasoning = items.findLastIndex((item) => item.kind === "reasoning");
-  return (
-    <Conversation className="h-96 rounded-lg border">
-      <ConversationContent className="gap-4">
-        {items.length === 0 ? (
-          <ConversationEmptyState title={finished ? "Nothing was recorded" : "Starting the search…"} description="">
-            {!finished && <Loader />}
-          </ConversationEmptyState>
-        ) : (
-          items.map((item, index) => (
-            <DisplayEntry key={item.key} item={item} plan={plan} streaming={status === "running" && index === lastReasoning && index === items.length - 1} />
-          ))
-        )}
-      </ConversationContent>
-      <ConversationScrollButton />
-    </Conversation>
-  );
 }
 
 /** A running search's progress: a bar with the steps done and time left, what the agent is doing, and its counts. */
@@ -270,7 +143,7 @@ export function LeadSearchPanel({ run, events: initialEvents, questionSlot }: { 
       </div>
       {active && <ProgressSummary run={{ ...run, status }} events={events} startedAt={startedAt ?? now} now={now} />}
       <Counts events={events} elapsedMs={active && startedAt ? now.getTime() - startedAt.getTime() : null} />
-      <Transcript events={events} status={status} />
+      <RunTranscript events={events} status={status} startingLabel="Starting the search…" />
       {status === "waiting" && (
         <div className="space-y-2" data-slot="run-question-slot">
           {questionSlot ?? <RunQuestionsForm runId={run.id} questions={pendingQuestions(events)} />}

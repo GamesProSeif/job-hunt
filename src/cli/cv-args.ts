@@ -10,8 +10,7 @@ export type CvCommand =
   | { kind: "list"; json: boolean }
   | { kind: "export"; id: number; out?: string }
   | { kind: "pdf"; id: number; out?: string }
-  /** `job` is where to read a job description to score keywords against; absent means structure only. */
-  | { kind: "ats"; id: number; job?: { file: string } | "stdin" }
+  | { kind: "ats"; id: number }
   /** `file` absent means the CV JSON comes from stdin; `fromProfile` copies the master profile instead (no file, no parent). */
   | { kind: "create"; name: string; file?: string; parentId?: number; fromProfile?: true; targetRole?: string }
   | { kind: "profile-show"; out?: string }
@@ -327,15 +326,9 @@ function parseCommand(command: string | undefined, args: string[]): CvCommand {
       return { kind: command, id, ...(values.out !== undefined && { out: values.out }) };
     }
     case "ats": {
-      const { values, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { job: { type: "string", short: "j" } },
-      });
-      if (positionals.length > 1) throw new UsageError("`ats` takes one CV version id; pass the job description with --job.");
-      const id = versionId(positionals[0], "`ats`");
-      if (values.job === undefined) return { kind: "ats", id };
-      return { kind: "ats", id, job: values.job === "-" ? "stdin" : { file: values.job } };
+      const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+      if (positionals.length > 1) throw new UsageError("`ats` takes one CV version id.");
+      return { kind: "ats", id: versionId(positionals[0], "`ats`") };
     }
     case "create": {
       const { values, positionals } = parseArgs({

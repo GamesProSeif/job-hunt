@@ -19,8 +19,15 @@ import { LivePreview } from "@/components/cv-editor/live-preview";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { getLatestAiAtsCheck } from "@/tailoring/ai-ats";
-import { AiAtsCard } from "@/components/ai-ats-card";
+import { aiAtsStaleness, getLatestAiAtsCheck } from "@/tailoring/ai-ats";
+import { aiAtsCheckBlocker, AI_ATS_CHECK_BLOCKER_MESSAGES, listAiAtsCheckRuns } from "@/tailoring/ai-ats-run";
+import { AiAtsSection, type AiAtsCheckView } from "@/components/ai-ats-section";
+import { AtsCheckPanel } from "@/components/ats-check-panel";
+import { getCvVersion } from "@/cv/versions";
+import { listRunEvents } from "@/runs/events";
+import { queuePositions } from "@/runs/queue";
+import { listRuns } from "@/runs/store";
+import { toRunSummary } from "@/runs/view";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { Badge } from "@/components/ui/badge";
 
@@ -86,6 +93,38 @@ function CoverLetterCard({ applicationId }: { applicationId: number }) {
   );
 }
 
+/** The ATS section: the structure checks of the application's CV version, and the AI ATS check with its run. */
+function AtsSection({ application }: { application: NonNullable<ReturnType<typeof findApplication>> }) {
+  const db = getDb();
+  const version = application.cvVersionId === null ? undefined : getCvVersion(db, application.cvVersionId);
+  const check = getLatestAiAtsCheck(db, application.id);
+  const checkView: AiAtsCheckView | null = check
+    ? { id: check.id, cvVersionId: check.cvVersionId, createdAt: check.createdAt.toISOString(), score: check.score, matched: check.matched, missing: check.missing }
+    : null;
+  const blocker = aiAtsCheckBlocker(application);
+  // The active run, or else the latest one when it did not succeed (its error and Run again stay until the next run).
+  const runs = listAiAtsCheckRuns(db, application.id);
+  const latest = runs[0];
+  const run = latest && latest.status !== "succeeded" ? latest : null;
+  const summary = run && toRunSummary(run, queuePositions(listRuns(db)));
+
+  return (
+    <>
+      {version ? (
+        <AtsCheckPanel key={`${version.id}-${version.updatedAt.getTime()}`} versionId={version.id} autoRun />
+      ) : null}
+      <AiAtsSection
+        applicationId={application.id}
+        blocker={blocker && AI_ATS_CHECK_BLOCKER_MESSAGES[blocker]}
+        check={checkView}
+        stale={check ? aiAtsStaleness(check, version ?? null) : null}
+        run={summary}
+        events={run ? listRunEvents(db, run.id) : []}
+      />
+    </>
+  );
+}
+
 async function ApplicationDetails({ params, searchParams }: PageProps<"/applications/[id]">) {
   await connection();
   const { id } = await params;
@@ -97,7 +136,6 @@ async function ApplicationDetails({ params, searchParams }: PageProps<"/applicat
   const { cvVersion } = application;
   const history = listStatusHistory(db, application.id);
   const followUp = followUpState(application, todayIsoDate());
-  const aiAts = getLatestAiAtsCheck(db, application.id);
 
   return (
     <main className="space-y-4">
@@ -156,7 +194,7 @@ async function ApplicationDetails({ params, searchParams }: PageProps<"/applicat
           </dl>
         </CardContent>
       </Card>
-      {aiAts && <AiAtsCard check={aiAts} currentCvVersionId={application.cvVersionId} />}
+      <AtsSection application={application} />
       <CoverLetterCard applicationId={application.id} />
       <Card>
         <CardHeader>

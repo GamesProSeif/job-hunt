@@ -160,20 +160,19 @@ Commands:
       current directory) and report the page count; warns past the page
       limit.
 
-  ats <id> [--job <file> | --job -]
-      Check how the version's PDF reads to an applicant tracking system and
-      print the result as JSON. The text is extracted back from the PDF and
-      checked for: every section heading in order, the name first and each
-      contact detail detectable, dates in one format ("Sep 2022 – Present"),
-      and no text lost. With --job, also score keyword coverage (skills,
-      tools, role terms) against a job description read from <file>, or from
-      stdin with "-". Also fails when the PDF runs past the page limit.
+  ats <id>
+      Run the structure checks on the version's PDF (how it reads to an
+      applicant tracking system) and print the result as JSON. The text is
+      extracted back from the PDF and checked for: every section heading in
+      order, the name first and each contact detail detectable, dates in one
+      format ("Sep 2022 – Present"), and no text lost. Also fails when the
+      PDF runs past the page limit. It does not look at any job: coverage of
+      a job's requirements is the AI ATS check (\`tailor ai-ats\`).
       Exits 0 whenever the check ran: read "passed".
       Output: { passed, pageCount, pageLimit,
                 problems (one line per failed check, page limit included),
                 structure: { passed, sections, contact, dates, text,
                              problems (one line per failed check) },
-                keywords: { score (0-100), matched, missing } or null,
                 text (what the ATS reads from the PDF) }
 
   backup [--out <file>]
@@ -260,14 +259,13 @@ Commands:
       when there is no master profile.
 
   tailor check <application id> [--from <id>] [--file <file>]
-      Run the rule-based ATS check on a draft CV record from stdin (or
-      <file>) and on the comparison version, against the job description,
-      without saving anything. Prints { before, after, gained, lost }:
-      before and after are { versionId, passed, pageCount, pageLimit,
-      problems, structure, keywords } (versionId is null for the draft), gained and lost the
-      keywords the draft matches that the comparison version did not, and
-      the reverse. With no comparison version it prints
-      { before: null, after }.
+      Run the structure checks and page count on a draft CV record from
+      stdin (or <file>) and on the comparison version, without saving
+      anything. Prints { before, after }: each is { versionId, passed,
+      pageCount, pageLimit, problems, structure } (versionId is null for the
+      draft). With no comparison version it prints { before: null, after }.
+      Judging how well the draft covers the job is up to you (or the AI ATS
+      check once it is saved).
 
   tailor save <application id> [--from <id>] [--name <name>]
               [--target-role <role>] [--file <file>]
@@ -282,12 +280,15 @@ Commands:
 
   tailor ai-ats <application id> [--version <id>] [--file <file>]
       Store Claude's AI ATS check of the application's CV version (or
-      --version) from JSON on stdin (or <file>), apart from the rule-based
-      keyword score:
-        { "matched": [{ "requirement": "...", "evidence": "<CV text>" }],
+      --version) from JSON on stdin (or <file>):
+        { "score": 0-100 (a whole number),
+          "matched": [{ "requirement": "...", "evidence": "<CV text>" }],
           "missing": [{ "requirement": "...", "note": "..." }] }
-      note is optional. Locks the version, so the check stays true of it.
-      Prints the stored check.
+      score is your overall judgement of how well the CV covers the job,
+      weighing must-haves above nice-to-haves. note is optional. The check
+      does not lock the version; it goes stale if the version is edited
+      afterwards or the application switches to another one. Prints the
+      stored check.
 
   help
       Show this help. --help / -h works on any command.
@@ -298,9 +299,7 @@ yarn -s cv create --name "CV 4.1 - Acme" --parent 1 --target-role "AI Engineer" 
 ${CV_RECORD_EXAMPLE}
 EOF
 yarn -s cv pdf <new id>
-yarn -s cv ats <new id> --job - <<'EOF'
-<the job description>
-EOF
+yarn -s cv ats <new id>
 
 The CV record:
   header     name, title, email (required); phone, location, website, linkedin,
@@ -416,12 +415,6 @@ function noCoverLetter(applicationId: number): CliError {
   return new CliError(`Application ${applicationId} has no cover letter. Write one with \`yarn cv cover-letter create ${applicationId}\`.`);
 }
 
-function readJobDescription(job: { file: string } | "stdin", io: CvCliIo): Promise<string> {
-  return readInput(job === "stdin" ? undefined : job.file, io, (source) =>
-    `No job description on ${source}. Leave out --job to run only the structural check.`,
-  );
-}
-
 async function writeOutput(file: string, data: string | Uint8Array): Promise<void> {
   try {
     await fs.writeFile(file, data);
@@ -528,8 +521,7 @@ async function run(command: ParsedCvArgs, io: CvCliIo): Promise<number> {
     }
     case "ats": {
       const { cv } = requireVersion(io.db, command.id);
-      const jobDescription = command.job === undefined ? undefined : await readJobDescription(command.job, io);
-      io.stdout(json(await checkCv(cv, getPageLimit(io.db), jobDescription)));
+      io.stdout(json(await checkCv(cv, getPageLimit(io.db))));
       return 0;
     }
     case "application-create": {
