@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { CheckIcon, CircleIcon, Loader2Icon, SearchIcon } from "lucide-react";
 import { startLeadsRunAction } from "@/app/leads/actions";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { estimateProgress, foldProgress, type LeadRunProgress } from "@/leads/progress";
 import type { DroppedLead } from "@/leads/schema";
 import { CancelRunButton } from "@/components/cancel-run-button";
@@ -134,14 +136,15 @@ function DroppedLeads({ dropped }: { dropped: DroppedLead[] }) {
 /** Starts a leads search and shows the latest run: its queue place or live progress while it is active, else its outcome. */
 export function LeadsRunPanel({ run, events, limits }: { run: LeadsRunSummary | null; events: RunEvent[]; limits: string }) {
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [claudeCodeError, setClaudeCodeError] = useState<ClaudeCodeError | null>(null);
   const queued = run?.status === "queued";
   const active = run !== null && isActiveStatus(run.status);
 
   function start() {
-    setError(null);
+    setClaudeCodeError(null);
     startTransition(async () => {
-      await startLeadsRunAction();
+      const result = await startLeadsRunAction();
+      if (result.status === "claude-code") setClaudeCodeError(result.error);
     });
   }
 
@@ -166,17 +169,14 @@ export function LeadsRunPanel({ run, events, limits }: { run: LeadsRunSummary | 
       </div>
       {queued && <CancelRunButton runId={run.id} />}
       {run && active && <ActiveRun key={run.id} run={run} initialEvents={events} />}
-      {run?.status === "failed" && (
+      {run?.status === "failed" && run.claudeCodeError && <ClaudeCodeErrorAlert error={run.claudeCodeError} />}
+      {run?.status === "failed" && !run.claudeCodeError && (
         <Alert variant="destructive">
           <AlertTitle>The leads search failed</AlertTitle>
           <AlertDescription>{run.error}</AlertDescription>
         </Alert>
       )}
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      {claudeCodeError && <ClaudeCodeErrorAlert error={claudeCodeError} />}
       {run && !active && !queued && <DroppedLeads dropped={run.droppedLeads} />}
     </div>
   );

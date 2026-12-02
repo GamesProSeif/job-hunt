@@ -5,11 +5,12 @@ import { redirect } from "next/navigation";
 import { ApplicationValidationError, todayIsoDate } from "@/applications/applications";
 import { getDb } from "@/db/client";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
 import { saveSearchPreferences, SearchPreferencesValidationError, type SearchPreferencesField, type SearchPreferencesIssue } from "@/leads/preferences";
 import { fetchJobDescription } from "@/leads/job-description";
 import { LEAD_SEARCH_KIND } from "@/leads/runs";
 import { queuePositions } from "@/runs/queue";
-import { startRun } from "@/runs/runner";
+import { requestRunOfKind } from "@/runs/runner";
 import { listRunsWithStatus } from "@/runs/store";
 import { convertLead, dismissLead, LeadNotFoundError } from "@/leads/triage";
 import { readFormValues, toPreferences, type PreferencesFormValues } from "./preferences-form";
@@ -60,15 +61,21 @@ export async function savePreferencesAction(_previous: PreferencesFormState, for
   return { status: "saved" };
 }
 
-/** Whether a search started now, or was queued behind other runs (at `position` in the queue). */
-export type StartLeadsRunResult = { status: "started" } | { status: "queued"; position: number };
+/** Whether a search started now, was queued behind other runs (at `position` in the queue), or why it did not. */
+export type StartLeadsRunResult =
+  | { status: "started" }
+  | { status: "queued"; position: number }
+  /** Claude Code is missing or too old; no run was created. */
+  | { status: "claude-code"; error: ClaudeCodeError };
 
 /**
  * Start a leads search. The agent runs in the server process, so this returns at once; the leads page shows the run
  * and follows its events. When a lead search is already active, or two runs are, the new one is queued and starts when a slot frees.
  */
 export async function startLeadsRunAction(): Promise<StartLeadsRunResult> {
-  const run = startRun(LEAD_SEARCH_KIND);
+  const requested = await requestRunOfKind(LEAD_SEARCH_KIND);
+  if (!requested.ok) return { status: "claude-code", error: requested.error };
+  const { run } = requested;
   refresh();
   if (run.status !== "queued") return { status: "started" };
   return { status: "queued", position: queuePositions(listRunsWithStatus(getDb(), "queued")).get(run.id) ?? 1 };
