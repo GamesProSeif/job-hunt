@@ -4,15 +4,19 @@ import { getDb } from "@/db/client";
 import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { CancelRunButton } from "@/components/cancel-run-button";
 import { LoadingBlock } from "@/components/loading-block";
+import { RerunButton } from "@/components/rerun-button";
 import { RefreshWhileActive } from "@/components/refresh-while-active";
+import { RunQuestionsForm } from "@/components/run-questions-form";
 import { RunStatusBadge } from "@/components/run-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { listRunEvents } from "@/runs/events";
+import { pendingQuestions } from "@/runs/questions";
 import { runKinds } from "@/runs/kinds";
 import { describeRunUsage, queuePositions, runUsage } from "@/runs/queue";
 import { getScheduler } from "@/runs/runner";
 import { listRuns } from "@/runs/store";
-import { isActiveStatus, isFinalStatus } from "@/runs/types";
+import { isActiveStatus } from "@/runs/types";
 import { toRunSummary } from "@/runs/view";
 
 function formatTime(iso: string | null): string {
@@ -26,6 +30,7 @@ async function Runs() {
   const runs = listRuns(db);
   const positions = queuePositions(runs);
   const usage = runUsage(runs, runKinds);
+  const restarted = new Set(runs.flatMap((run) => (run.restartedFromId === null ? [] : [run.restartedFromId])));
 
   return (
     <Card>
@@ -37,7 +42,7 @@ async function Runs() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <RefreshWhileActive active={runs.some((run) => !isFinalStatus(run.status))} />
+        <RefreshWhileActive active />
         {runs.length === 0 ? (
           <p className="text-muted-foreground">No runs yet. Start a lead search from the Leads page.</p>
         ) : (
@@ -61,6 +66,7 @@ async function Runs() {
                     <TableCell className="pl-3">
                       <span className="font-medium">{runKinds.get(run.kind)?.label ?? run.kind}</span>
                       <span className="text-muted-foreground"> #{run.id}</span>
+                      {run.restartedFromId !== null && <span className="text-sm text-muted-foreground"> (restart of #{run.restartedFromId})</span>}
                     </TableCell>
                     <TableCell>
                       <span className="inline-flex items-center gap-2">
@@ -75,8 +81,17 @@ async function Runs() {
                     </TableCell>
                     <TableCell className="text-right">
                       {(run.status === "queued" || isActiveStatus(run.status)) && <CancelRunButton runId={run.id} />}
+                      {run.status === "interrupted" && !restarted.has(run.id) && <RerunButton runId={run.id} mode="restart" />}
+                      {(run.status === "failed" || run.status === "cancelled") && <RerunButton runId={run.id} mode="run-again" />}
                     </TableCell>
                   </TableRow>
+                  {run.status === "waiting" && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="whitespace-normal pl-3">
+                        <RunQuestionsForm runId={run.id} questions={pendingQuestions(listRunEvents(db, run.id))} />
+                      </TableCell>
+                    </TableRow>
+                  )}
                   {summary.claudeCodeError && (
                     <TableRow>
                       <TableCell colSpan={6} className="whitespace-normal pl-3">

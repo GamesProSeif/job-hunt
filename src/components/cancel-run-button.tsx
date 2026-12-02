@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { XIcon } from "lucide-react";
 import { cancelRunAction } from "@/app/runs/actions";
+import { announceRunsChanged } from "@/components/runs-changed";
 import { Button } from "@/components/ui/button";
 
 /** Cancels a queued, running or waiting run; a running agent is aborted. */
@@ -15,6 +16,7 @@ export function CancelRunButton({ runId, size = "sm" }: { runId: number; size?: 
     startTransition(async () => {
       const result = await cancelRunAction(runId);
       if (result.status === "error") setError(result.message);
+      announceRunsChanged();
     });
   }
 

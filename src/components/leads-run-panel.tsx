@@ -8,6 +8,9 @@ import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { estimateProgress, foldProgress, type LeadRunProgress } from "@/leads/progress";
 import type { DroppedLead } from "@/leads/schema";
 import { CancelRunButton } from "@/components/cancel-run-button";
+import { RerunButton } from "@/components/rerun-button"; // ask_user (#16)
+import { RunQuestionsForm } from "@/components/run-questions-form"; // ask_user (#16)
+import { pendingQuestions } from "@/runs/questions"; // ask_user (#16)
 import { RefreshWhileActive } from "@/components/refresh-while-active";
 import { statusFromEvents, useRunEvents } from "@/components/use-run-events";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -109,6 +112,8 @@ function ActiveRun({ run, initialEvents }: { run: LeadsRunSummary; initialEvents
   return (
     <div className="space-y-3">
       <RunProgress run={run} events={events} />
+      {/* ask_user (#16): the agent's open questions, while the run waits for them */}
+      {status === "waiting" && <RunQuestionsForm runId={run.id} questions={pendingQuestions(events)} />}
       <CancelRunButton runId={run.id} />
     </div>
   );
@@ -168,6 +173,9 @@ export function LeadsRunPanel({ run, events, limits }: { run: LeadsRunSummary | 
         </p>
       </div>
       {queued && <CancelRunButton runId={run.id} />}
+      {/* Restart (interrupted) and Run again (failed, cancelled) (#16) */}
+      {run?.status === "interrupted" && <RerunButton runId={run.id} mode="restart" />}
+      {(run?.status === "failed" || run?.status === "cancelled") && <RerunButton runId={run.id} mode="run-again" />}
       {run && active && <ActiveRun key={run.id} run={run} initialEvents={events} />}
       {run?.status === "failed" && run.claudeCodeError && <ClaudeCodeErrorAlert error={run.claudeCodeError} />}
       {run?.status === "failed" && !run.claudeCodeError && (

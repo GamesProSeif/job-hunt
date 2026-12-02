@@ -21,6 +21,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { RunsBadge } from "@/components/runs-badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +68,7 @@ function NavLinks({ pathname }: { pathname: string | null }) {
             >
               <Icon strokeWidth={1.6} aria-hidden="true" />
               <span>{label}</span>
+              {href === "/runs" && <RunsBadge />}
             </SidebarMenuButton>
           </SidebarMenuItem>
         );
