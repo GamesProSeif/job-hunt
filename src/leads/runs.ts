@@ -4,6 +4,7 @@ import { applications, leads } from "@/db/schema";
 import type { ApplicationStatus } from "@/applications/status";
 import type { Cv } from "@/cv/schema";
 import { getLatestRun, getRun, listRuns, type Run } from "@/runs/store";
+import type { AnsweredQuestion, AskQuestion, AskResult } from "@/runs/questions";
 import type { RunEventInput } from "@/runs/types";
 import { getSearchPreferences, type SearchPreferences } from "./preferences";
 import { companyKey } from "./dedupe";
@@ -50,6 +51,10 @@ export type LeadsAgentInput = {
   dismissed: DismissedLead[];
   signal?: AbortSignal;
   onEvent: (event: RunEventInput) => void;
+  /** The `ask_user` tool's backing: asks the user and resolves with their answers (the run's `ctx.ask`). */
+  ask: (questions: AskQuestion[]) => Promise<AskResult>;
+  /** Answers the user gave in earlier attempts of this run, which the prompt carries so nothing is asked twice. */
+  priorAnswers: readonly AnsweredQuestion[];
 };
 
 /**

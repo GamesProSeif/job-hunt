@@ -6,6 +6,8 @@ import type { LeadsAgent, LeadsAgentInput } from "./runs";
 import { targetLabel, type LocationTarget } from "./locations";
 import { LEADS_OUTPUT_JSON_SCHEMA } from "./schema";
 import { buildAgentOptions } from "@/agent/agent-options";
+import { ASK_USER_SERVER, ASK_USER_TOOL, askUserServer } from "@/agent/ask-user";
+import { priorAnswersPrompt } from "@/runs/questions";
 
 /** The Agent SDK's `query`, as the agent calls it; injected in tests so they run without the network. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
@@ -51,6 +53,8 @@ Report your progress so the seeker can see how far you have got:
 - Before searching, call set_search_plan with the steps you will take, one per source or search angle (4-10 steps). The plan must cover every target with at least one step. If you change course, call it again with the full revised plan.
 - Each time you finish a step, call complete_step with its number (0 for the first step). Complete every step before giving your answer.
 
+If something essential is unclear, such as a hard requirement that is not in the preferences, you may call ask_user once with all your questions in one batch; the seeker can skip any of them, so continue with sensible assumptions. Do not ask what the preferences and CV already answer.
+
 Leave out companies the seeker excluded. A target may have a minimum salary, per year or per month: when a lead's salary is given and is below the minimum of the target it matches, leave the lead out, converting currency and pay period yourself (a monthly pay is twelve times that a year); keep leads whose salary is not given. Time-zone overlap with the seeker's working hours is required only for leads that match a remote target. Aim for 10-25 good leads; fewer good leads beat many weak ones.`;
 
 function joined(items: string[]): string {
@@ -65,7 +69,7 @@ function targetLine(target: LocationTarget, index: number): string {
   return `${index}. ${targetLabel(target)}${minimum}`;
 }
 
-function buildPrompt({ cv, preferences, dismissed }: LeadsAgentInput): string {
+function buildPrompt({ cv, preferences, dismissed, priorAnswers }: LeadsAgentInput): string {
   const targets = preferences.locationTargets.map(targetLine).join("\n");
   const hasRemote = preferences.locationTargets.some((target) => target.kind === "remote");
   const timezone = hasRemote ? `- My time zone: ${preferences.timezone} (roles matched to remote targets need reasonable working-hours overlap)\n` : "";
@@ -81,7 +85,7 @@ ${targets}
 Leads I dismissed (don't return these roles again): ${joined(dismissed.map((lead) => `${lead.company}: ${lead.role} (${lead.postingUrl})`))}
 
 My CV, as JSON:
-${JSON.stringify(cv, null, 2)}`;
+${JSON.stringify(cv, null, 2)}${priorAnswersPrompt(priorAnswers)}`;
 }
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -159,8 +163,8 @@ async function runQuery(
   onEvent: (event: RunEventInput) => void,
 ): Promise<unknown> {
   const messages = query ? query({ prompt, options }) : await sdkQuery({ prompt, options });
-  // The progress tools report as plan and step-done events (see `progressToolHandlers`), so their calls are not repeated.
-  const adapt = createClaudeEventAdapter({ skipTool: (name) => PROGRESS_TOOLS.includes(name) });
+  // The progress tools report as plan and step-done events (see `progressToolHandlers`), and ask_user as question and answer events, so their calls are not repeated.
+  const adapt = createClaudeEventAdapter({ skipTool: (name) => PROGRESS_TOOLS.includes(name) || name === ASK_USER_TOOL });
   for await (const message of messages) {
     for (const event of adapt(message)) onEvent(event);
     if (message.type !== "result") continue;
@@ -200,8 +204,8 @@ export function createClaudeLeadsAgent({
       extra: {
         systemPrompt: SYSTEM_PROMPT,
         tools: WEB_TOOLS,
-        mcpServers: { [PROGRESS_SERVER]: await progressServer(input.onEvent) },
-        allowedTools: [...WEB_TOOLS, ...PROGRESS_TOOLS],
+        mcpServers: { [PROGRESS_SERVER]: await progressServer(input.onEvent), [ASK_USER_SERVER]: await askUserServer(input.ask) },
+        allowedTools: [...WEB_TOOLS, ...PROGRESS_TOOLS, ASK_USER_TOOL],
         permissionMode: "dontAsk",
         maxTurns: MAX_TURNS,
         outputFormat: { type: "json_schema", schema: LEADS_OUTPUT_JSON_SCHEMA },

@@ -118,14 +118,14 @@ export function createLeadSearchKind(agent: LeadsAgent): RunKind {
     pluralLabel: "lead searches",
     timeoutMs: LEAD_SEARCH_TIMEOUT_MS,
     usesClaudeCode: true,
-    async execute({ db, runId, signal, emit, claudeCode }) {
+    async execute({ db, runId, signal, emit, claudeCode, ask, priorAnswers }) {
       if (!claudeCode) throw new Error("Claude Code was not checked before the lead search started.");
       const preferences = getSearchPreferences(db);
       if (preferences.targetRoles.length === 0) throw new Error("Add at least one target role to the search preferences first.");
       const version = preferences.baseCvVersionId !== null ? getCvVersion(db, preferences.baseCvVersionId) : getNewestCvVersion(db);
       if (!version) throw new Error("There is no CV version to match leads against.");
 
-      const output = await agent({ executablePath: claudeCode.path, model: getTaskModel(db, "lead-search"), cv: version.cv, preferences, dismissed: listDismissedLeads(db), signal, onEvent: emit });
+      const output = await agent({ executablePath: claudeCode.path, model: getTaskModel(db, "lead-search"), cv: version.cv, preferences, dismissed: listDismissedLeads(db), signal, onEvent: emit, ask, priorAnswers });
       if (signal.aborted) throw new Error("The leads search was stopped.");
       emit({ type: "status", state: FINISHING_STATE });
 

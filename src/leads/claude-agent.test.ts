@@ -24,6 +24,8 @@ const input = {
   executablePath: "/usr/bin/claude",
   model: "claude-sonnet-5-5",
   onEvent: () => {},
+  ask: async () => ({ answers: [], skipped: [] }),
+  priorAnswers: [],
 };
 const TOKEN = "sk-ant-oat01-secret-token";
 const claude = { executablePath: "/usr/bin/claude", model: "claude-sonnet-5-5" };
@@ -58,8 +60,8 @@ describe("the Claude leads agent", () => {
 
     const { options } = query.calls[0];
     expect(options?.tools).toEqual(["WebSearch", "WebFetch"]);
-    expect(options?.allowedTools).toEqual(["WebSearch", "WebFetch", "mcp__progress__set_search_plan", "mcp__progress__complete_step"]);
-    expect(Object.keys(options?.mcpServers ?? {})).toEqual(["progress"]);
+    expect(options?.allowedTools).toEqual(["WebSearch", "WebFetch", "mcp__progress__set_search_plan", "mcp__progress__complete_step", "mcp__ask__ask_user"]);
+    expect(Object.keys(options?.mcpServers ?? {})).toEqual(["progress", "ask"]);
     expect(options?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN, PATH: "/bin" });
     expect(options?.outputFormat?.type).toBe("json_schema");
   });
@@ -248,5 +250,37 @@ describe("the leads agent's run events", () => {
     expect(events).toEqual([{ type: "plan", steps: ["HN", "Wellfound"] }, { type: "step-done", step: 1 }]);
     expect(done.isError).toBeUndefined();
     expect(outside).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("no step 2") }] });
+  });
+
+  it("gives the agent the ask_user tool", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+
+    const { options } = query.calls[0];
+    expect(options?.allowedTools).toContain("mcp__ask__ask_user");
+    expect(Object.keys(options?.mcpServers ?? {})).toContain("ask");
+  });
+
+  it("puts every earlier answer in the prompt, naming skipped questions", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+    const priorAnswers = [
+      { text: "What salary floor?", answer: "100k" },
+      { text: "Need visa sponsorship?", answer: null },
+    ];
+
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })({ ...input, priorAnswers });
+
+    expect(query.calls[0].prompt).toContain("Question: What salary floor?");
+    expect(query.calls[0].prompt).toContain("Answer: 100k");
+    expect(query.calls[0].prompt).toMatch(/Need visa sponsorship\?\n\s+The user skipped this question/);
+  });
+
+  it("leaves the prompt without an answers section on a fresh run", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+
+    await createClaudeLeadsAgent({ ...claude, query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+
+    expect(query.calls[0].prompt).not.toContain("already asked");
   });
 });
