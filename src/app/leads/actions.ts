@@ -2,14 +2,15 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { ApplicationValidationError, todayIsoDate } from "@/applications/applications";
 import { getDb } from "@/db/client";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
-import { claudeLeadsAgent } from "@/leads/claude-agent";
 import { saveSearchPreferences, SearchPreferencesValidationError, type SearchPreferencesField, type SearchPreferencesIssue } from "@/leads/preferences";
 import { fetchJobDescription } from "@/leads/job-description";
-import { finishLeadsRun, LeadsRunInProgressError, startLeadsRun } from "@/leads/runs";
+import { LEAD_SEARCH_KIND } from "@/leads/runs";
+import { queuePositions } from "@/runs/queue";
+import { startRun } from "@/runs/runner";
+import { listRunsWithStatus } from "@/runs/store";
 import { convertLead, dismissLead, LeadNotFoundError } from "@/leads/triage";
 import { readFormValues, toPreferences, type PreferencesFormValues } from "./preferences-form";
 
@@ -59,32 +60,18 @@ export async function savePreferencesAction(_previous: PreferencesFormState, for
   return { status: "saved" };
 }
 
-/** Whether a search started, or why not. */
-export type StartLeadsRunResult = { status: "started" } | { status: "error"; message: string };
+/** Whether a search started now, or was queued behind other runs (at `position` in the queue). */
+export type StartLeadsRunResult = { status: "started" } | { status: "queued"; position: number };
 
 /**
- * Start a leads search. The agent runs after the response, so this returns at once; the leads page shows the run as
- * running and refreshes until it finishes.
+ * Start a leads search. The agent runs in the server process, so this returns at once; the leads page shows the run
+ * and follows its events. When a lead search is already active, or two runs are, the new one is queued and starts when a slot frees.
  */
 export async function startLeadsRunAction(): Promise<StartLeadsRunResult> {
-  const db = getDb();
-  let runId: number;
-  try {
-    runId = startLeadsRun(db).id;
-  } catch (error) {
-    if (error instanceof LeadsRunInProgressError) return { status: "error", message: error.message };
-    throw error;
-  }
-  after(async () => {
-    try {
-      await finishLeadsRun(db, runId, claudeLeadsAgent);
-    } catch (error) {
-      // Only reached when even the failure could not be recorded; the run is marked interrupted after an hour.
-      console.error(`Leads run ${runId} could not be recorded:`, error);
-    }
-  });
+  const run = startRun(LEAD_SEARCH_KIND);
   refresh();
-  return { status: "started" };
+  if (run.status !== "queued") return { status: "started" };
+  return { status: "queued", position: queuePositions(listRunsWithStatus(getDb(), "queued")).get(run.id) ?? 1 };
 }
 
 /** Whether a lead action went through, or why not. */

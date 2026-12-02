@@ -1,27 +1,24 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { CheckIcon, CircleIcon, Loader2Icon, SearchIcon } from "lucide-react";
 import { startLeadsRunAction } from "@/app/leads/actions";
-import { estimateProgress, type LeadRunProgress } from "@/leads/progress";
-import type { LeadsRunSnapshot } from "@/leads/run-events";
-import type { DroppedLead, LeadRunStatus } from "@/leads/schema";
+import { estimateProgress, foldProgress, type LeadRunProgress } from "@/leads/progress";
+import type { DroppedLead } from "@/leads/schema";
+import { CancelRunButton } from "@/components/cancel-run-button";
+import { RefreshWhileActive } from "@/components/refresh-while-active";
+import { statusFromEvents, useRunEvents } from "@/components/use-run-events";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
+import { isActiveStatus, type RunEvent } from "@/runs/types";
+import type { RunSummary } from "@/runs/view";
 
-/** The latest run, as the page passes it (dates as ISO strings). */
-export type LeadsRunSummary = {
-  id: number;
-  status: LeadRunStatus;
-  startedAt: string;
-  finishedAt: string | null;
-  error: string | null;
+/** The latest lead search run, as the page passes it: the run, with what it found. */
+export type LeadsRunSummary = RunSummary & {
   leadsFound: number;
   leadsAdded: number;
   droppedLeads: DroppedLead[];
-  progress: LeadRunProgress | null;
 };
 
 function formatTime(iso: string): string {
@@ -37,32 +34,6 @@ function formatDuration(ms: number): string {
 function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-/**
- * The running search's latest snapshot, streamed from the server. When the run finishes, the page is refreshed so
- * the new leads and the final status show.
- */
-function useRunSnapshot(run: LeadsRunSummary): LeadsRunSnapshot {
-  const router = useRouter();
-  const [snapshot, setSnapshot] = useState<LeadsRunSnapshot>(run);
-
-  useEffect(() => {
-    const events = new EventSource(`/leads/runs/${run.id}/events`);
-    const finish = () => {
-      events.close();
-      router.refresh();
-    };
-    events.onmessage = (event) => {
-      const next = JSON.parse(event.data) as LeadsRunSnapshot;
-      setSnapshot(next);
-      if (next.status !== "running") finish();
-    };
-    events.addEventListener("missing", finish);
-    return () => events.close();
-  }, [run.id, router]);
-
-  return snapshot;
 }
 
 /** The current time, ticking every second, for the elapsed time and the estimate. */
@@ -96,13 +67,13 @@ function SearchPlan({ progress }: { progress: LeadRunProgress }) {
 }
 
 /** A running search's progress: a bar with the steps done and time left, what the agent is doing, and its plan. */
-function RunProgress({ run }: { run: LeadsRunSummary }) {
-  const snapshot = useRunSnapshot(run);
+function RunProgress({ run, events }: { run: LeadsRunSummary; events: RunEvent[] }) {
   const now = useNow();
-  const startedAt = new Date(snapshot.startedAt);
-  const progress = snapshot.progress;
-  const estimate = progress ? estimateProgress(progress, startedAt, now) : null;
-  const percent = estimate?.fraction == null ? null : Math.round(estimate.fraction * 100);
+  const startedAtIso = events.find((event) => event.type === "status" && event.state === "running")?.at ?? run.startedAt;
+  const startedAt = startedAtIso ? new Date(startedAtIso) : now;
+  const progress = foldProgress(events);
+  const estimate = estimateProgress(progress, startedAt, now);
+  const percent = estimate.fraction === null ? null : Math.round(estimate.fraction * 100);
 
   return (
     <div className="space-y-3">
@@ -111,25 +82,32 @@ function RunProgress({ run }: { run: LeadsRunSummary }) {
         aria-label="Leads search progress"
         className="[&_[data-slot=progress-indicator][data-indeterminate]]:w-1/3 [&_[data-slot=progress-indicator][data-indeterminate]]:animate-pulse [&_[data-slot=progress-track]]:h-2"
       >
-        <ProgressLabel>{estimate?.label ?? "Searching"}</ProgressLabel>
+        <ProgressLabel>{estimate.label}</ProgressLabel>
         <ProgressValue>
-          {() =>
-            estimate?.remainingMs != null
-              ? `${formatDuration(estimate.remainingMs)} left`
-              : percent != null
-                ? `${percent}%`
-                : ""
-          }
+          {() => (estimate.remainingMs !== null ? `${formatDuration(estimate.remainingMs)} left` : percent !== null ? `${percent}%` : "")}
         </ProgressValue>
       </Progress>
       <p aria-live="polite" className="text-sm">
-        {progress?.current ?? "Starting the search…"}
+        {progress.current ?? "Starting the search…"}
       </p>
       <p className="text-sm text-muted-foreground tabular-nums">
-        {formatElapsed(now.getTime() - startedAt.getTime())} elapsed
-        {progress && ` · ${progress.searches} ${progress.searches === 1 ? "search" : "searches"} · ${progress.pagesRead} ${progress.pagesRead === 1 ? "page" : "pages"} read`}
+        {formatElapsed(now.getTime() - startedAt.getTime())} elapsed · {progress.searches} {progress.searches === 1 ? "search" : "searches"} ·{" "}
+        {progress.pagesRead} {progress.pagesRead === 1 ? "page" : "pages"} read
       </p>
-      {progress && <SearchPlan progress={progress} />}
+      <SearchPlan progress={progress} />
+    </div>
+  );
+}
+
+/** The latest search while it is running: follows its events, and offers to cancel it. */
+function ActiveRun({ run, initialEvents }: { run: LeadsRunSummary; initialEvents: RunEvent[] }) {
+  const events = useRunEvents(run.id, initialEvents, run.status);
+  const status = statusFromEvents(events, run.status);
+  if (!isActiveStatus(status)) return null;
+  return (
+    <div className="space-y-3">
+      <RunProgress run={run} events={events} />
+      <CancelRunButton runId={run.id} />
     </div>
   );
 }
@@ -153,36 +131,41 @@ function DroppedLeads({ dropped }: { dropped: DroppedLead[] }) {
   );
 }
 
-/** Starts a leads search and shows the latest run: its live progress while it runs, else its outcome. */
-export function LeadsRunPanel({ run }: { run: LeadsRunSummary | null }) {
+/** Starts a leads search and shows the latest run: its queue place or live progress while it is active, else its outcome. */
+export function LeadsRunPanel({ run, events, limits }: { run: LeadsRunSummary | null; events: RunEvent[]; limits: string }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const running = run?.status === "running";
+  const queued = run?.status === "queued";
+  const active = run !== null && isActiveStatus(run.status);
 
   function start() {
     setError(null);
     startTransition(async () => {
-      const result = await startLeadsRunAction();
-      if (result.status === "error") setError(result.message);
+      await startLeadsRunAction();
     });
   }
 
   return (
     <div className="space-y-3">
+      <RefreshWhileActive active={queued} />
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={start} disabled={pending || running}>
-          {pending || running ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : <SearchIcon data-icon="inline-start" />}
-          {running ? "Searching…" : "Find leads"}
+        <Button onClick={start} disabled={pending}>
+          {pending || active ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : <SearchIcon data-icon="inline-start" />}
+          {queued || active ? "Queue another search" : "Find leads"}
         </Button>
         <p className="text-sm text-muted-foreground">
           {!run && "No search has run yet."}
-          {running && `Started ${formatTime(run.startedAt)}.`}
+          {queued && `Queued at position ${run.queuePosition ?? 1}, since ${limits}.`}
+          {active && `Started ${formatTime(run.startedAt ?? run.createdAt)}.`}
           {run?.status === "succeeded" &&
-            `Last search ${formatTime(run.finishedAt ?? run.startedAt)}: ${run.leadsFound} ${run.leadsFound === 1 ? "lead" : "leads"} found, ${run.leadsAdded} new.`}
-          {run?.status === "failed" && `Last search failed ${formatTime(run.finishedAt ?? run.startedAt)}.`}
+            `Last search ${formatTime(run.finishedAt ?? run.createdAt)}: ${run.leadsFound} ${run.leadsFound === 1 ? "lead" : "leads"} found, ${run.leadsAdded} new.`}
+          {run?.status === "failed" && `Last search failed ${formatTime(run.finishedAt ?? run.createdAt)}.`}
+          {run?.status === "cancelled" && `Last search was cancelled ${formatTime(run.finishedAt ?? run.createdAt)}.`}
+          {run?.status === "interrupted" && `Last search was interrupted ${formatTime(run.finishedAt ?? run.createdAt)}: the app closed before it finished.`}
         </p>
       </div>
-      {running && <RunProgress key={run.id} run={run} />}
+      {queued && <CancelRunButton runId={run.id} />}
+      {run && active && <ActiveRun key={run.id} run={run} initialEvents={events} />}
       {run?.status === "failed" && (
         <Alert variant="destructive">
           <AlertTitle>The leads search failed</AlertTitle>
@@ -194,7 +177,7 @@ export function LeadsRunPanel({ run }: { run: LeadsRunSummary | null }) {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {run && !running && <DroppedLeads dropped={run.droppedLeads} />}
+      {run && !active && !queued && <DroppedLeads dropped={run.droppedLeads} />}
     </div>
   );
 }

@@ -4,7 +4,13 @@ import { getDb } from "@/db/client";
 import { getNewestCvVersion, listCvVersions } from "@/cv/versions";
 import { NoCvYet } from "@/components/no-cv-yet";
 import { getSearchPreferences } from "@/leads/preferences";
-import { getLatestLeadsRun, listLeadGroups, type LeadGroup, type LeadsRun } from "@/leads/runs";
+import { getLatestLeadsRun, leadSearchResult, listLeadGroups, type LeadGroup, type LeadsRun } from "@/leads/runs";
+import { runKinds } from "@/runs/kinds";
+import { listRunEvents } from "@/runs/events";
+import { describeRunUsage, queuePositions, runUsage } from "@/runs/queue";
+import { getScheduler } from "@/runs/runner";
+import { listRuns } from "@/runs/store";
+import { toRunSummary } from "@/runs/view";
 import { LeadGroups, type LeadGroupView } from "@/components/lead-groups";
 import { LeadsRunPanel, type LeadsRunSummary } from "@/components/leads-run-panel";
 import { SalaryFilter } from "@/components/salary-filter";
@@ -14,21 +20,30 @@ import { ChevronRightIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
-function toSummary(run: LeadsRun | undefined): LeadsRunSummary | null {
+function toSummary(run: LeadsRun | undefined, positions: ReadonlyMap<number, number>): LeadsRunSummary | null {
   if (!run) return null;
-  return { ...run, startedAt: run.startedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null };
+  return { ...toRunSummary(run, positions), ...leadSearchResult(run) };
 }
 
 async function LeadsSearch() {
   await connection();
+  getScheduler(); // Interrupts runs the last process left active, before the latest one is shown.
   const db = getDb();
   if (!getNewestCvVersion(db)) return <NoCvYet>A search matches leads against your CV, and there is none yet.</NoCvYet>;
-  return <LeadsRunPanel run={toSummary(getLatestLeadsRun(db))} />;
+  const runs = listRuns(db);
+  const latest = getLatestLeadsRun(db);
+  return (
+    <LeadsRunPanel
+      run={toSummary(latest, queuePositions(runs))}
+      events={latest ? listRunEvents(db, latest.id) : []}
+      limits={describeRunUsage(runUsage(runs, runKinds))}
+    />
+  );
 }
 
 function toGroupView({ run, leads }: LeadGroup): LeadGroupView {
   return {
-    run: run && { id: run.id, startedAt: run.startedAt.toISOString(), leadsFound: run.leadsFound, leadsAdded: run.leadsAdded },
+    run: run && { id: run.id, startedAt: (run.startedAt ?? run.createdAt).toISOString(), ...leadSearchResult(run) },
     leads: leads.map((lead) => ({
       id: lead.id,
       company: lead.company,

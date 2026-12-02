@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
-import { BarChart3Icon, BriefcaseIcon, FileTextIcon, MonitorIcon, MoonIcon, SearchIcon, SettingsIcon, SunIcon, SunriseIcon, UserRoundIcon } from "lucide-react";
+import { ActivityIcon, BarChart3Icon, BriefcaseIcon, FileTextIcon, MonitorIcon, MoonIcon, SearchIcon, SettingsIcon, SunIcon, SunriseIcon, UserRoundIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -28,6 +28,7 @@ const NAV = [
   { href: "/", label: "Today", icon: SunriseIcon },
   { href: "/applications", label: "Applications", icon: BriefcaseIcon },
   { href: "/leads", label: "Leads", icon: SearchIcon },
+  { href: "/runs", label: "Runs", icon: ActivityIcon },
   { href: "/profile", label: "Master profile", icon: UserRoundIcon },
   { href: "/cv", label: "CV versions", icon: FileTextIcon },
   { href: "/dashboard", label: "Stats", icon: BarChart3Icon },
