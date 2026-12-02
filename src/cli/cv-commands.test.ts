@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("list", () => {
-  it("lists versions with id, name, target role, parent and created date as JSON", async () => {
+  it("lists versions with id, name, target role, parent and created and edited dates as JSON", async () => {
     const seed = createCvVersion(db, {
       name: "CV 4.1 - Acme",
       cv: { header: { name: "A", title: "T", email: "a@example.com" }, sections: [] },
@@ -56,6 +56,7 @@ describe("list", () => {
       parentId: 1,
       fromMasterProfile: false,
       createdAt: seed.createdAt.toISOString(),
+      updatedAt: seed.updatedAt.toISOString(),
     });
   });
 
@@ -232,7 +233,8 @@ describe("ats", () => {
     const cli = harness(db);
     expect(await cli.run({ kind: "ats", id: 1 })).toBe(0);
     const report = JSON.parse(cli.stdout());
-    expect(report).toMatchObject({ passed: true, pageCount: 1, pageLimit: 1, problems: [], keywords: null, structure: { problems: [] } });
+    expect(report).toMatchObject({ passed: true, pageCount: 1, pageLimit: 1, problems: [], structure: { problems: [] } });
+    expect(report).not.toHaveProperty("keywords");
     expect(report.structure.sections.found).toEqual(["Summary", "Experience", "Education", "Projects", "Skills"]);
     expect(cli.stderr()).toBe("");
   });
@@ -248,24 +250,6 @@ describe("ats", () => {
     const withinLimit = harness(db);
     expect(await withinLimit.run({ kind: "ats", id: long.id })).toBe(0);
     expect(JSON.parse(withinLimit.stdout())).toMatchObject({ passed: true, pageCount: 2, pageLimit: 2, problems: [] });
-  });
-
-  it("scores keywords against a job description piped on stdin", async () => {
-    const cli = harness(db, "Python and Kubernetes engineer");
-    expect(await cli.run({ kind: "ats", id: 1, job: "stdin" })).toBe(0);
-    expect(JSON.parse(cli.stdout()).keywords).toEqual({
-      score: 50,
-      matched: [{ term: "Python", category: "tool" }],
-      missing: [{ term: "Kubernetes", category: "tool" }],
-    });
-  });
-
-  it("reads the job description from a file", async () => {
-    const file = path.join(tempDir(), "jd.txt");
-    fs.writeFileSync(file, "Kubernetes");
-    const cli = harness(db);
-    expect(await cli.run({ kind: "ats", id: 1, job: { file } })).toBe(0);
-    expect(JSON.parse(cli.stdout()).keywords.score).toBe(0);
   });
 
   it("reports a failing check in the JSON, still with exit code 0", async () => {
@@ -284,10 +268,7 @@ describe("ats", () => {
     expect(report.structure.problems).not.toEqual([]);
   });
 
-  it("rejects an empty job description and an unknown version", async () => {
-    const empty = harness(db, " ");
-    expect(await empty.run({ kind: "ats", id: 1, job: "stdin" })).toBe(1);
-    expect(empty.stderr()).toContain("job description");
+  it("rejects an unknown version", async () => {
     const unknown = harness(db);
     expect(await unknown.run({ kind: "ats", id: 99 })).toBe(1);
     expect(unknown.stderr()).toContain("No CV version with id 99");

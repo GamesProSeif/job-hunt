@@ -51,6 +51,7 @@ export function createCvVersion(db: Db, input: NewCvVersion): CvVersion {
       targetRole: input.targetRole ?? null,
       parentId: input.parentId ?? null,
       fromMasterProfile: input.fromMasterProfile ?? false,
+      updatedAt: new Date(),
     })
     .returning()
     .get();
@@ -85,6 +86,7 @@ export function listCvVersions(db: Db): CvVersionSummary[] {
       parentId: cvVersions.parentId,
       fromMasterProfile: cvVersions.fromMasterProfile,
       createdAt: cvVersions.createdAt,
+      updatedAt: cvVersions.updatedAt,
     })
     .from(cvVersions)
     .orderBy(asc(cvVersions.id))

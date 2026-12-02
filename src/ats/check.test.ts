@@ -16,24 +16,8 @@ describe("checkCv on the sample CV", () => {
     expect(report.structure.problems).toEqual([]);
     expect(report.passed).toBe(true);
     expect(report.pageCount).toBe(1);
-    expect(report.keywords).toBeNull();
+    expect(report).not.toHaveProperty("keywords");
     expect(report.text.startsWith("Jane Doe")).toBe(true);
-  });
-
-  it("scores keywords against a job description using the PDF's text", async () => {
-    const report = await checkCv(cv, 1, "Full-Stack Engineer: Python, Next.js, Postgres and Kubernetes.");
-    expect(report.keywords).toEqual({
-      score: 60,
-      matched: [
-        { term: "Full-Stack", category: "role" },
-        { term: "Python", category: "tool" },
-        { term: "Next.js", category: "tool" },
-      ],
-      missing: [
-        { term: "PostgreSQL", category: "tool" },
-        { term: "Kubernetes", category: "tool" },
-      ],
-    });
   });
 });
 

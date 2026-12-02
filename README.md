@@ -13,7 +13,7 @@ The **master profile** (`/profile`) is your complete record: every role, project
 
 Open a CV version to preview it in the Harvard style; **Export PDF** downloads it and reports the page count, warning when it runs past the page limit (1 or 2 pages, set under **Settings**). The PDF is also served directly at `/cv/<id>/pdf` (page count in the `X-Page-Count` header).
 
-Below the preview, the **ATS check** reads the text back out of the version's PDF the way an applicant tracking system would and checks that every section heading comes out in order, the name and contact details are detectable, dates use one format, and no text is lost. Paste a job description to also get a keyword coverage score with matched and missing keywords (skills, tools, role terms). The same check is served at `POST /cv/<id>/ats` with `{ "jobDescription": "..." }`.
+Below the preview, the **structure checks** read the text back out of the version's PDF the way an applicant tracking system would and check that every section heading comes out in order, the name and contact details are detectable, dates use one format, and no text is lost, plus the page count against the page limit. They do not look at any job. The same checks are served at `POST /cv/<id>/ats`. How well a CV covers a job's requirements is the **AI ATS check**, run from the application's page (below).
 
 ## Applications
 
@@ -83,14 +83,11 @@ yarn -s cv list         # versions: id, name, target role, parent, created
 yarn -s cv export 1     # a version's record, in the shape create takes
 yarn -s cv profile show # the master profile's record; `profile set` stores one from stdin
 yarn -s cv create --name "CV - Acme" --from-profile   # a new version copied from the master profile
-yarn -s cv ats 2 --job - <<'EOF'
-<the job description>
-EOF
-                        # the ATS check as JSON: structure plus keyword coverage
+yarn -s cv ats 2        # the structure checks and page count as JSON
 yarn -s cv --help       # every field of the record, plus the remaining options
 ```
 
-`ats` prints `{ passed, pageCount, structure, keywords, text }` and exits 0 whenever the check ran: `passed` and `structure.problems` say what an ATS would misread, `keywords.missing` what the job description asks for that the CV lacks. Leave out `--job` for the structural check alone, or pass `--job <file>`.
+`ats` prints `{ passed, pageCount, pageLimit, problems, structure, text }` and exits 0 whenever the check ran: `passed` and `problems` say what an ATS would misread or whether the CV runs past the page limit. It takes no job description; coverage of a job is the AI ATS check.
 
 Applications go through the same CLI, so an agent can read the job description it is tailoring for:
 
@@ -113,16 +110,18 @@ yarn -s cv application due      # follow-ups due today or overdue, each marked "
 
 ### Tailoring a CV for an application
 
-Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it within the page limit, and run both ATS checks. The commands it uses:
+Ask Claude Code to tailor the CV for an application; it follows the project skill in [`.claude/skills/tailor-cv/SKILL.md`](.claude/skills/tailor-cv/SKILL.md): reorder, rephrase and emphasise what the master profile already says (never invent), keep it within the page limit, and run the structure checks and the AI ATS check. The commands it uses:
 
 ```sh
 yarn -s cv tailor show 1                       # job description + master profile + comparison version (+ latest AI ATS check) in one call
-yarn -s cv tailor check 1 --file draft.json    # keyword score against the comparison version for a draft, saving nothing
+yarn -s cv tailor check 1 --file draft.json    # structure checks and page count against the comparison version for a draft, saving nothing
 yarn -s cv tailor save 1 --file draft.json     # store the draft as a version made from the master profile, link it, report before/after
-yarn -s cv tailor ai-ats 1 --file check.json   # store Claude's AI ATS check: requirements matched (with evidence) or missing
+yarn -s cv tailor ai-ats 1 --file check.json   # store Claude's AI ATS check: a 0-100 score, requirements matched (with evidence) or missing
 ```
 
-The AI ATS check covers what the fixed keyword list misses (synonyms, unlisted tools, generic role titles). It has no score, is kept apart from the rule-based keyword score, and shows on the application's page.
+The **AI ATS check** is Claude's reading of the application's job description against the text an ATS extracts from its CV version: the requirements the CV meets (each with evidence quoted from the CV), the ones it misses, and a 0-100 score that weighs must-haves above nice-to-haves. It is the only measure of keyword and requirement coverage (there is no fixed keyword list). It does not lock the CV version; it is marked **stale** once the application uses another version or the version is edited after the check.
+
+On an application's page, the ATS section shows the structure checks of its CV version and the latest AI ATS check. **Run AI ATS check** starts an agent run (the `ai-ats-check` task model in Settings, no tools, about five minutes at most) and shows its progress inline; the new check appears when it succeeds, and a failed run shows its error with **Run again**. The button is disabled, with the reason, when the application has no CV version or no job description, and links to the run while one is queued or running. The run is also listed on `/runs`. `startAiAtsCheck(applicationId)` in `src/tailoring/ai-ats-run.ts` starts one from code; the CLI never does.
 
 `create` never changes existing versions. An invalid record is rejected with one `<field path>: <reason>` line per problem and exit code 1. Use `-s` so yarn's banner does not end up in stdout.
 
@@ -135,14 +134,14 @@ The AI ATS check covers what the fixed keyword list misses (synonyms, unlisted t
 - `src/cv/master-profile.ts`: the master profile (one row, edited in place) and making a CV version from it
 - `src/cv/versions.ts`: storing and reading CV versions; `src/cv/test-fixtures.ts` holds a made-up CV for tests
 - `src/ats/structure.ts`: the ATS structural check of a PDF's extracted text against the CV it came from
-- `src/ats/keywords.ts`: keyword coverage of a job description (a built-in vocabulary of skills, tools and role terms)
-- `src/ats/check.ts`: PDF → extracted text → both checks; used by the UI (`/cv/<id>/ats`) and the CLI
+- `src/ats/check.ts`: PDF → extracted text → structure checks and page count; used by the UI (`/cv/<id>/ats`) and the CLI
 - `src/applications/applications.ts`: recording, editing and listing applications (filter and sort), and locking the CV versions they link
 - `src/applications/status.ts`: the pipeline's statuses
 - `src/db/backup.ts`: the JSON backup of every table in the schema
 - `src/applications/pipeline.ts`: status changes and their history, notes, follow-up dates and the due list
-- `src/tailoring/tailoring.ts`: tailoring a CV for an application: its job description, the master profile and the comparison version, storing and linking the tailored version, and the before/after ATS report
-- `src/tailoring/ai-ats.ts`: storing and reading Claude's AI ATS checks (schema in `ai-ats-schema.ts`)
+- `src/tailoring/tailoring.ts`: tailoring a CV for an application: its job description, the master profile and the comparison version, storing and linking the tailored version, and the before/after structure checks
+- `src/tailoring/ai-ats.ts`: storing and reading Claude's AI ATS checks, and whether one is stale (schema in `ai-ats-schema.ts`)
+- `src/tailoring/ai-ats-check.ts`, `claude-ai-ats-agent.ts`, `ai-ats-run.ts`: the `ai-ats-check` run kind, its Claude agent, and starting it for an application
 - `src/leads/schema.ts`: the lead schema and `parseLeads`, which keeps valid leads and reports each dropped one
 - `src/leads/locations.ts`: location targets: regions, countries, currencies, the zod schema and the label function
 - `src/leads/preferences.ts`: the leads search preferences

@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { aiAtsChecks } from "@/db/schema";
-import { ApplicationNotFoundError, getApplication, lockCvVersion } from "@/applications/applications";
+import { ApplicationNotFoundError, getApplication } from "@/applications/applications";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
 import { getCvVersion } from "@/cv/versions";
 import { aiAtsResultSchema, type AiAtsResult, type AiAtsResultInput } from "./ai-ats-schema";
@@ -31,8 +31,8 @@ function toCheck(row: typeof aiAtsChecks.$inferSelect): AiAtsCheck {
 }
 
 /**
- * Store Claude's AI ATS check of an application's CV version (or `cvVersionId`), locking that version so the check's
- * evidence stays true of it. Throws `AiAtsValidationError`,
+ * Store Claude's AI ATS check of an application's CV version (or `cvVersionId`). It does not lock the version: editing
+ * it afterwards makes the check stale (see `isAiAtsCheckStale`). Throws `AiAtsValidationError`,
  * `ApplicationNotFoundError`, `CvVersionNotFoundError` or `NoCvVersionToCheckError`.
  */
 export function saveAiAtsCheck(db: Db, applicationId: number, input: AiAtsResultInput, cvVersionId?: number): AiAtsCheck {
@@ -45,10 +45,24 @@ export function saveAiAtsCheck(db: Db, applicationId: number, input: AiAtsResult
   if (!parsed.success) {
     throw new AiAtsValidationError(parsed.error.issues.map((i) => ({ path: i.path.map(String).join("."), message: i.message })));
   }
-  return db.transaction((tx) => {
-    lockCvVersion(tx, versionId);
-    return toCheck(tx.insert(aiAtsChecks).values({ applicationId, cvVersionId: versionId, result: parsed.data }).returning().get());
-  });
+  return toCheck(db.insert(aiAtsChecks).values({ applicationId, cvVersionId: versionId, result: parsed.data, createdAt: new Date() }).returning().get());
+}
+
+/** Why a check is stale: the application uses another CV version now, or the version was edited after the check. */
+export type AiAtsStaleness = "other-version" | "edited";
+
+/**
+ * Why a check no longer describes what the application sends, or null while it still does. `version` is the
+ * application's current CV version (null when it has none, which counts as another version).
+ */
+export function aiAtsStaleness(check: Pick<AiAtsCheck, "cvVersionId" | "createdAt">, version: { id: number; updatedAt: Date } | null): AiAtsStaleness | null {
+  if (version === null || version.id !== check.cvVersionId) return "other-version";
+  return version.updatedAt.getTime() > check.createdAt.getTime() ? "edited" : null;
+}
+
+/** Whether a check is stale (see `aiAtsStaleness`). */
+export function isAiAtsCheckStale(check: Pick<AiAtsCheck, "cvVersionId" | "createdAt">, version: { id: number; updatedAt: Date } | null): boolean {
+  return aiAtsStaleness(check, version) !== null;
 }
 
 /** The application's most recent AI ATS check, if it has one. */

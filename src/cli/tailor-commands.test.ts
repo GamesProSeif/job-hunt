@@ -122,7 +122,7 @@ function withKubernetes(db: Db) {
 }
 
 describe("tailor save", () => {
-  it("stores the tailored version, links it to the application and reports the keyword score before and after", async () => {
+  it("stores the tailored version, links it to the application and reports the structure checks before and after", async () => {
     const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
     const cli = harness(db, JSON.stringify(withKubernetes(db)));
     expect(await cli.run({ kind: "tailor-save", applicationId: id })).toBe(0);
@@ -133,13 +133,13 @@ describe("tailor save", () => {
     expect(getApplication(db, id)!.cvVersionId).toBe(result.version.id);
     expect(isCvVersionInUse(db, result.version.id)).toBe(true);
 
-    const { before, after, gained, lost } = result.ats;
+    const { before, after } = result.ats;
     expect(before).toMatchObject({ versionId: 1, passed: true, pageCount: 1 });
-    expect(before.keywords.missing).toContainEqual({ term: "Kubernetes", category: "tool" });
     expect(after).toMatchObject({ versionId: result.version.id, passed: true, pageCount: 1 });
-    expect(after.keywords.score).toBeGreaterThan(before.keywords.score);
-    expect(gained).toEqual([{ term: "Kubernetes", category: "tool" }]);
-    expect(lost).toEqual([]);
+    expect(result.ats).not.toHaveProperty("gained");
+    expect(result.ats).not.toHaveProperty("lost");
+    expect(before).not.toHaveProperty("keywords");
+    expect(after).not.toHaveProperty("keywords");
   });
 });
 
@@ -173,14 +173,14 @@ describe("tailor save replacing a version", () => {
 });
 
 describe("tailor check", () => {
-  it("reports the keyword score before and after for a draft, without storing anything", async () => {
+  it("reports the structure checks before and after for a draft, without storing anything", async () => {
     const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
     const cli = harness(db, JSON.stringify(withKubernetes(db)));
     expect(await cli.run({ kind: "tailor-check", applicationId: id })).toBe(0);
-    const { before, after, gained } = JSON.parse(cli.stdout());
-    expect(before.versionId).toBe(1);
-    expect(after.versionId).toBeNull();
-    expect(gained).toEqual([{ term: "Kubernetes", category: "tool" }]);
+    const { before, after, ...rest } = JSON.parse(cli.stdout());
+    expect(before).toMatchObject({ versionId: 1, passed: true, pageCount: 1, pageLimit: 1 });
+    expect(after).toMatchObject({ versionId: null, passed: true, pageCount: 1, pageLimit: 1 });
+    expect(rest).toEqual({});
     expect(listCvVersions(db)).toHaveLength(1);
     expect(getApplication(db, id)!.cvVersionId).toBe(1);
   });
@@ -246,6 +246,7 @@ describe("invalid drafts", () => {
 
 describe("tailor ai-ats", () => {
   const check = {
+    score: 72,
     matched: [{ requirement: "Developer (role title)", evidence: "Software Engineer at Acme" }],
     missing: [{ requirement: "Terraform", note: "Not in the CV; do not add unless true." }],
   };
@@ -272,16 +273,33 @@ describe("tailor ai-ats", () => {
     expect(JSON.parse(chosen.stdout()).cvVersionId).toBe(1);
   });
 
-  it("locks the version it judged, so the check cannot go stale", async () => {
+  it("does not lock the version it judged", async () => {
     const other = createCvVersion(db, { name: "CV 4.1", cv: getCvVersion(db, 1)!.cv });
     const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
     expect(await harness(db, JSON.stringify(check)).run({ kind: "tailor-ai-ats", applicationId: id, versionId: other.id })).toBe(0);
-    expect(isCvVersionInUse(db, other.id)).toBe(true);
+    expect(isCvVersionInUse(db, other.id)).toBe(false);
+  });
+
+  it.each([
+    ["no score", undefined],
+    ["a score below 0", -1],
+    ["a score above 100", 101],
+    ["a fractional score", 72.5],
+    ["a score that is not a number", "high"],
+  ])("rejects a check with %s, storing nothing", async (_name, score) => {
+    const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
+    const cli = harness(db, JSON.stringify({ ...check, score }));
+    expect(await cli.run({ kind: "tailor-ai-ats", applicationId: id })).toBe(1);
+    expect(cli.stderr()).toMatch(/score: /);
+    expect(cli.stderr()).toContain("Nothing was saved");
+    const show = harness(db);
+    await show.run({ kind: "tailor-show", applicationId: id });
+    expect(JSON.parse(show.stdout()).aiAts).toBeNull();
   });
 
   it("names each invalid field and stores nothing", async () => {
     const { id } = createApplication(db, { ...acme, cvVersionId: 1 });
-    const cli = harness(db, JSON.stringify({ matched: [{ requirement: "Python" }], missing: [{ requirement: " " }] }));
+    const cli = harness(db, JSON.stringify({ score: 50, matched: [{ requirement: "Python" }], missing: [{ requirement: " " }] }));
     expect(await cli.run({ kind: "tailor-ai-ats", applicationId: id })).toBe(1);
     expect(cli.stderr()).toMatch(/matched\.0\.evidence: /);
     expect(cli.stderr()).toMatch(/missing\.0\.requirement: /);

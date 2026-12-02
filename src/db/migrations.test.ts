@@ -104,3 +104,26 @@ describe("the agent runs migration", () => {
     expect(listLeads(db)[0]).toMatchObject({ firstRunId: null, lastRunId: 2 });
   });
 });
+
+describe("the CV version updated-at migration", () => {
+  it("gives every version, locked ones included, its creation time as its last edit, and keeps the lock", () => {
+    const file = databaseBefore("0005_cv_version_updated_at");
+    const sqlite = new Database(file);
+    const cv = JSON.stringify({ header: { name: "A", title: "T", email: "a@example.com" }, sections: [] });
+    sqlite.exec(`
+      INSERT INTO cv_versions (id, name, cv, created_at) VALUES (1, 'Locked', '${cv}', 1700000000), (2, 'Open', '${cv}', 1700000500);
+      INSERT INTO locked_cv_versions (cv_version_id) VALUES (1);
+    `);
+    sqlite.close();
+
+    const db = openDb(file);
+    const raw = (db as unknown as { $client: Database.Database }).$client;
+
+    expect(raw.prepare("SELECT id, updated_at FROM cv_versions ORDER BY id").all()).toEqual([
+      { id: 1, updated_at: 1700000000 },
+      { id: 2, updated_at: 1700000500 },
+    ]);
+    expect(() => raw.prepare("UPDATE cv_versions SET name = 'Sneaky' WHERE id = 1").run()).toThrow(/can no longer be edited/);
+    expect(() => raw.prepare("UPDATE cv_versions SET name = 'Fine' WHERE id = 2").run()).not.toThrow();
+  });
+});
