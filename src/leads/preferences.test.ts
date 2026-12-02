@@ -3,7 +3,7 @@ import { createSampleCvVersion } from "@/cv/test-fixtures";
 import { sampleSearchPreferences } from "./test-fixtures";
 import { openDb, type Db } from "@/db/client";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
-import type { LocationTarget } from "./locations";
+import type { LocationTarget, MinSalary } from "./locations";
 import {
   DEFAULT_SEARCH_PREFERENCES,
   getSearchPreferences,
@@ -49,7 +49,7 @@ describe("search preferences", () => {
   it("save and read back, trimmed, with blank and repeated list entries dropped", () => {
     saveSearchPreferences(db, {
       targetRoles: [" AI Engineer ", "", "Full-Stack Engineer", "ai engineer"],
-      locationTargets: [{ kind: "city", country: "DE", city: " Berlin ", workModes: ["hybrid"], minSalary: { amount: 60000, currency: "EUR" } }],
+      locationTargets: [{ kind: "city", country: "DE", city: " Berlin ", workModes: ["hybrid"], minSalary: { amount: 60000, currency: "EUR", period: "year" } }],
       timezone: " Europe/Berlin ",
       excludedCompanies: ["Globex", " "],
       baseCvVersionId: 1,
@@ -57,7 +57,7 @@ describe("search preferences", () => {
 
     expect(getSearchPreferences(db)).toEqual({
       targetRoles: ["AI Engineer", "Full-Stack Engineer"],
-      locationTargets: [{ kind: "city", country: "DE", city: "Berlin", workModes: ["hybrid"], minSalary: { amount: 60000, currency: "EUR" } }],
+      locationTargets: [{ kind: "city", country: "DE", city: "Berlin", workModes: ["hybrid"], minSalary: { amount: 60000, currency: "EUR", period: "year" } }],
       timezone: "Europe/Berlin",
       excludedCompanies: ["Globex"],
       baseCvVersionId: 1,
@@ -123,20 +123,20 @@ describe("location targets", () => {
         { kind: "country", country: "DE", workModes: ["hybrid", "on-site"] },
         { kind: "remote", worldwide: false, regions: ["Europe", "EMEA"], countries: ["DE", "DE"] },
         { kind: "country", country: "DE", workModes: ["on-site", "hybrid"] },
-        { kind: "country", country: "DE", workModes: ["on-site", "hybrid"], minSalary: { amount: 1, currency: "EUR" } },
+        { kind: "country", country: "DE", workModes: ["on-site", "hybrid"], minSalary: { amount: 1, currency: "EUR", period: "year" } },
       ],
     });
 
     expect(getSearchPreferences(db).locationTargets).toEqual([
       { kind: "remote", worldwide: false, regions: ["Europe", "EMEA"], countries: ["DE"] },
       { kind: "country", country: "DE", workModes: ["on-site", "hybrid"] },
-      { kind: "country", country: "DE", workModes: ["on-site", "hybrid"], minSalary: { amount: 1, currency: "EUR" } },
+      { kind: "country", country: "DE", workModes: ["on-site", "hybrid"], minSalary: { amount: 1, currency: "EUR", period: "year" } },
     ]);
   });
 
   it("keep targets that differ only in their minimum or in the case of the city", () => {
-    const germany = (minSalary?: { amount: number; currency: string }): LocationTarget => ({ kind: "country", country: "DE", workModes: ["hybrid"], ...(minSalary && { minSalary }) });
-    const targets = [germany({ amount: 5, currency: "EUR" }), germany({ amount: 9, currency: "EUR" }), germany({ amount: 5, currency: "USD" })];
+    const germany = (minSalary?: MinSalary): LocationTarget => ({ kind: "country", country: "DE", workModes: ["hybrid"], ...(minSalary && { minSalary }) });
+    const targets = [germany({ amount: 5, currency: "EUR", period: "year" }), germany({ amount: 9, currency: "EUR", period: "year" }), germany({ amount: 5, currency: "USD", period: "year" })];
     const cities: LocationTarget[] = [
       { kind: "city", country: "EG", city: "Cairo", workModes: ["hybrid"] },
       { kind: "city", country: "EG", city: "cairo", workModes: ["hybrid"] },
@@ -145,6 +145,27 @@ describe("location targets", () => {
     saveSearchPreferences(db, { ...sampleSearchPreferences, locationTargets: [...targets, ...cities] });
 
     expect(getSearchPreferences(db).locationTargets).toEqual([...targets, ...cities]);
+  });
+
+  it("save a minimum per month or per year, per year when none is given", () => {
+    const perMonth: MinSalary = { amount: 5000, currency: "EUR", period: "month" };
+    const unspecified = { amount: 60000, currency: "EUR" } as MinSalary;
+
+    saveSearchPreferences(db, {
+      ...sampleSearchPreferences,
+      locationTargets: [
+        { kind: "country", country: "DE", workModes: ["hybrid"], minSalary: perMonth },
+        { kind: "country", country: "FR", workModes: ["hybrid"], minSalary: unspecified },
+      ],
+    });
+
+    expect(getSearchPreferences(db).locationTargets.map((target) => target.minSalary)).toEqual([perMonth, { ...unspecified, period: "year" }]);
+  });
+
+  it("reject a minimum that is neither per month nor per year", () => {
+    const issues = issuesOf([{ ...worldwide, minSalary: { amount: 5000, currency: "USD", period: "week" } }]);
+
+    expect(issues.map(({ index, subfield }) => [index, subfield])).toEqual([[0, "minPeriod"]]);
   });
 
   it("must not be empty", () => {
@@ -168,7 +189,7 @@ describe("location targets", () => {
     const issues = issuesOf([
       { kind: "country", country: "XX", workModes: ["hybrid"] },
       { kind: "remote", worldwide: false, regions: ["Atlantis"], countries: ["DE", "ZZ"] },
-      { kind: "country", country: "DE", workModes: ["hybrid"], minSalary: { amount: 5, currency: "ZZZ" } },
+      { kind: "country", country: "DE", workModes: ["hybrid"], minSalary: { amount: 5, currency: "ZZZ", period: "year" } },
     ]);
 
     expect(issues.map(({ index, subfield }) => [index, subfield])).toEqual([
@@ -181,11 +202,11 @@ describe("location targets", () => {
 
   it("reject a minimum that is not a positive whole number, or has no currency", () => {
     const issues = issuesOf([
-      { ...worldwide, minSalary: { amount: 0, currency: "USD" } },
-      { ...worldwide, minSalary: { amount: -3, currency: "USD" } },
-      { ...worldwide, minSalary: { amount: 1.5, currency: "USD" } },
-      { ...worldwide, minSalary: { amount: Number.NaN, currency: "USD" } },
-      { ...worldwide, minSalary: { amount: 5000, currency: "" } },
+      { ...worldwide, minSalary: { amount: 0, currency: "USD", period: "year" } },
+      { ...worldwide, minSalary: { amount: -3, currency: "USD", period: "year" } },
+      { ...worldwide, minSalary: { amount: 1.5, currency: "USD", period: "year" } },
+      { ...worldwide, minSalary: { amount: Number.NaN, currency: "USD", period: "year" } },
+      { ...worldwide, minSalary: { amount: 5000, currency: "", period: "year" } },
     ]);
 
     expect(issues.map(({ index, subfield }) => [index, subfield])).toEqual([

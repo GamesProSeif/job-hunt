@@ -43,8 +43,12 @@ export function currencyName(code: string): string {
 export const OFFICE_WORK_MODES = ["on-site", "hybrid"] as const;
 export type OfficeWorkMode = (typeof OFFICE_WORK_MODES)[number];
 
-/** A minimum yearly salary. */
-export type MinSalary = { amount: number; currency: string };
+/** The pay periods a minimum salary can be given per. */
+export const SALARY_PERIODS = ["year", "month"] as const;
+export type SalaryPeriod = (typeof SALARY_PERIODS)[number];
+
+/** A minimum salary: an amount in a currency, per year or per month. */
+export type MinSalary = { amount: number; currency: string; period: SalaryPeriod };
 
 /**
  * One place the person is looking for work. A remote target is either worldwide, or limited to regions and/or
@@ -83,6 +87,7 @@ const minSalary = z
     currency: z
       .string({ error: "Pick a currency for the minimum." })
       .refine((code) => CURRENCIES.includes(code), "Pick a currency for the minimum."),
+    period: z.enum(SALARY_PERIODS, { error: "Pick per year or per month." }).default("year"),
   })
   .optional();
 

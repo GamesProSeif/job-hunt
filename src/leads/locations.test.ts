@@ -32,7 +32,7 @@ describe("a location target's label", () => {
   });
 
   it("leaves the minimum salary out", () => {
-    expect(targetLabel({ ...remote({ worldwide: true }), minSalary: { amount: 60000, currency: "USD" } })).toBe("Remote · Worldwide");
+    expect(targetLabel({ ...remote({ worldwide: true }), minSalary: { amount: 60000, currency: "USD", period: "year" } })).toBe("Remote · Worldwide");
   });
 });
 

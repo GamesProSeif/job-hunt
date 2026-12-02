@@ -52,7 +52,7 @@ Report your progress so the seeker can see how far you have got:
 - Before searching, call set_search_plan with the steps you will take, one per source or search angle (4-10 steps). The plan must cover every target with at least one step. If you change course, call it again with the full revised plan.
 - Each time you finish a step, call complete_step with its number (0 for the first step). Complete every step before giving your answer.
 
-Leave out companies the seeker excluded. A target may have a minimum yearly salary: when a lead's salary is given and is below the minimum of the target it matches, leave the lead out, converting currency and pay period yourself; keep leads whose salary is not given. Time-zone overlap with the seeker's working hours is required only for leads that match a remote target. Aim for 10-25 good leads; fewer good leads beat many weak ones.`;
+Leave out companies the seeker excluded. A target may have a minimum salary, per year or per month: when a lead's salary is given and is below the minimum of the target it matches, leave the lead out, converting currency and pay period yourself (a monthly pay is twelve times that a year); keep leads whose salary is not given. Time-zone overlap with the seeker's working hours is required only for leads that match a remote target. Aim for 10-25 good leads; fewer good leads beat many weak ones.`;
 
 function joined(items: string[]): string {
   return items.length ? items.join("; ") : "none";
@@ -61,7 +61,7 @@ function joined(items: string[]): string {
 /** A target as listed in the prompt: "<number>. <label>", with its minimum when it has one. */
 function targetLine(target: LocationTarget, index: number): string {
   const minimum = target.minSalary
-    ? ` (minimum ${target.minSalary.amount.toLocaleString("en-US")} ${target.minSalary.currency} a year)`
+    ? ` (minimum ${target.minSalary.amount.toLocaleString("en-US")} ${target.minSalary.currency} a ${target.minSalary.period === "month" ? "month" : "year"})`
     : "";
   return `${index}. ${targetLabel(target)}${minimum}`;
 }

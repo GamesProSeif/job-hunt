@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import type { TargetErrors } from "@/app/leads/actions";
 import { blankTarget, toTarget, type TargetFormValue, type WorkModesChoice } from "@/app/leads/preferences-form";
-import { COUNTRY_CODES, countryName, CURRENCIES, currencyName, REGIONS, targetLabel } from "@/leads/locations";
+import { COUNTRY_CODES, countryName, CURRENCIES, currencyName, REGIONS, targetLabel, type SalaryPeriod } from "@/leads/locations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,10 @@ const WORK_MODE_OPTIONS: { value: WorkModesChoice; label: string }[] = [
   { value: "both", label: "On-site and hybrid" },
   { value: "on-site", label: "On-site only" },
   { value: "hybrid", label: "Hybrid only" },
+];
+const PERIOD_OPTIONS = [
+  { value: "year", label: "Year" },
+  { value: "month", label: "Month" },
 ];
 const COUNTRY_OPTIONS = COUNTRY_CODES.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label));
 const CURRENCY_OPTIONS = CURRENCIES.map((code) => ({ value: code, label: `${code} · ${currencyName(code)}` }));
@@ -189,9 +193,9 @@ function TargetCard({ cardId, position, last, value, errors, onChange, onMove, o
 
       {value.kind === "remote" && <RemotePlaces cardId={cardId} value={value} onChange={onChange} errors={errors} />}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div className="grid content-start gap-1.5">
-          <Label htmlFor={`${cardId}-minAmount`}>Minimum yearly salary (optional)</Label>
+          <Label htmlFor={`${cardId}-minAmount`}>Minimum salary (optional)</Label>
           <Input id={`${cardId}-minAmount`} value={value.minAmount} onChange={(event) => onChange({ minAmount: event.target.value })} inputMode="numeric" placeholder="No minimum" {...aria("minAmount")} />
           {error("minAmount")}
         </div>
@@ -199,6 +203,11 @@ function TargetCard({ cardId, position, last, value, errors, onChange, onMove, o
           <Label htmlFor={`${cardId}-minCurrency`}>Currency</Label>
           <ComboboxField id={`${cardId}-minCurrency`} options={CURRENCY_OPTIONS} value={value.minCurrency} onValueChange={(minCurrency) => onChange({ minCurrency })} placeholder="Search currencies" {...aria("minCurrency")} />
           {error("minCurrency")}
+        </div>
+        <div className="grid content-start gap-1.5">
+          <Label htmlFor={`${cardId}-minPeriod`}>Per</Label>
+          <SelectField id={`${cardId}-minPeriod`} options={PERIOD_OPTIONS} value={value.minPeriod} onValueChange={(minPeriod) => onChange({ minPeriod: minPeriod as SalaryPeriod })} {...aria("minPeriod")} />
+          {error("minPeriod")}
         </div>
       </div>
     </div>

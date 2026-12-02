@@ -21,7 +21,7 @@ export type SearchPreferences = {
 export type SearchPreferencesField = keyof SearchPreferences;
 /**
  * One invalid field. For a problem in one location target, `index` is the target's position and `subfield` the part
- * of it at fault ("kind", "worldwide", "regions", "countries", "country", "city", "workModes", "minAmount" or "minCurrency").
+ * of it at fault ("kind", "worldwide", "regions", "countries", "country", "city", "workModes", "minAmount", "minCurrency" or "minPeriod").
  */
 export type SearchPreferencesIssue = { field: SearchPreferencesField; message: string; index?: number; subfield?: string };
 
@@ -85,7 +85,7 @@ const preferencesSchema = z.object({
 /** The part of a location target an issue's path points at, as the form names it. */
 function subfieldOf(path: PropertyKey[]): string | undefined {
   const [, key, nested] = path;
-  if (key === "minSalary") return nested === "currency" ? "minCurrency" : "minAmount";
+  if (key === "minSalary") return nested === "currency" ? "minCurrency" : nested === "period" ? "minPeriod" : "minAmount";
   return typeof key === "string" ? key : undefined;
 }
 

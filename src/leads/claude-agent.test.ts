@@ -13,9 +13,9 @@ const input = {
     ...DEFAULT_SEARCH_PREFERENCES,
     targetRoles: ["Full-Stack Engineer (AI / LLM Applications)"],
     locationTargets: [
-      { kind: "remote" as const, worldwide: true, regions: [], countries: [], minSalary: { amount: 60000, currency: "USD" } },
+      { kind: "remote" as const, worldwide: true, regions: [], countries: [], minSalary: { amount: 60000, currency: "USD", period: "year" as const } },
       { kind: "country" as const, country: "DE" as const, workModes: ["on-site" as const, "hybrid" as const] },
-      { kind: "city" as const, country: "EG" as const, city: "Cairo", workModes: ["hybrid" as const], minSalary: { amount: 400000, currency: "EGP" } },
+      { kind: "city" as const, country: "EG" as const, city: "Cairo", workModes: ["hybrid" as const], minSalary: { amount: 25000, currency: "EGP", period: "month" as const } },
     ],
     timezone: "Europe/Berlin",
     excludedCompanies: ["Globex"],
@@ -84,7 +84,7 @@ describe("the Claude leads agent", () => {
     const { prompt } = query.calls[0];
     expect(prompt).toContain("0. Remote · Worldwide (minimum 60,000 USD a year)");
     expect(prompt).toContain("1. On-site/Hybrid · Germany\n");
-    expect(prompt).toContain("2. Hybrid · Cairo, Egypt (minimum 400,000 EGP a year)");
+    expect(prompt).toContain("2. Hybrid · Cairo, Egypt (minimum 25,000 EGP a month)");
     expect(prompt.indexOf("0. Remote")).toBeLessThan(prompt.indexOf("1. On-site/Hybrid"));
     expect(prompt.indexOf("1. On-site/Hybrid")).toBeLessThan(prompt.indexOf("2. Hybrid"));
   });
