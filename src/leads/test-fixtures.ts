@@ -4,5 +4,5 @@ import { DEFAULT_SEARCH_PREFERENCES, type SearchPreferences } from "./preference
 export const sampleSearchPreferences: SearchPreferences = {
   ...DEFAULT_SEARCH_PREFERENCES,
   targetRoles: ["AI Engineer"],
-  remoteScopes: ["worldwide"],
+  locationTargets: [{ kind: "remote", worldwide: true, regions: [], countries: [] }],
 };

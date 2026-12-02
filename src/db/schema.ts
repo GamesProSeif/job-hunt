@@ -4,7 +4,8 @@ import type { Cv } from "@/cv/schema";
 import type { ApplicationStatus } from "@/applications/status";
 import type { CoverLetter } from "@/cover-letters/schema";
 import type { AiAtsResult } from "@/tailoring/ai-ats-schema";
-import type { DroppedLead, LeadRunStatus, RemoteScope } from "@/leads/schema";
+import type { LocationTarget } from "@/leads/locations";
+import type { DroppedLead, LeadRunStatus, WorkMode } from "@/leads/schema";
 import type { LeadRunProgress } from "@/leads/progress";
 
 /**
@@ -168,11 +169,10 @@ export const aiAtsChecks = sqliteTable(
 export const searchPreferences = sqliteTable("search_preferences", {
   id: integer("id").primaryKey(),
   targetRoles: text("target_roles", { mode: "json" }).$type<string[]>().notNull(),
-  remoteScopes: text("remote_scopes", { mode: "json" }).$type<RemoteScope[]>().notNull(),
+  /** Where the person looks for work, most preferred first. Never empty once saved. */
+  locationTargets: text("location_targets", { mode: "json" }).$type<LocationTarget[]>().notNull().default(sql`'[]'`),
   /** The user's time zone, e.g. "Europe/London"; leads should overlap its working hours. */
   timezone: text("timezone").notNull(),
-  /** Minimum yearly salary in US dollars; null for no minimum. */
-  minSalaryUsd: integer("min_salary_usd"),
   excludedCompanies: text("excluded_companies", { mode: "json" }).$type<string[]>().notNull(),
   /** The CV version the agent matches leads against; null for the newest version. */
   baseCvVersionId: integer("base_cv_version_id").references(() => cvVersions.id, { onDelete: "set null" }),
@@ -210,7 +210,11 @@ export const leads = sqliteTable(
     company: text("company").notNull(),
     role: text("role").notNull(),
     postingUrl: text("posting_url").notNull(),
-    remoteScope: text("remote_scope").notNull(),
+    /** Where the role is, as the posting states it, e.g. "Dubai, UAE" or "Remote, Europe". */
+    location: text("location").notNull(),
+    workMode: text("work_mode").$type<WorkMode>().notNull(),
+    /** The label of the location target the lead was found for, as it read when the run found it. */
+    matchedTarget: text("matched_target").notNull(),
     /** The salary as advertised, e.g. "$90k-$120k"; null when unknown. */
     salary: text("salary"),
     /** How well the role fits the CV and preferences, 0-100. */

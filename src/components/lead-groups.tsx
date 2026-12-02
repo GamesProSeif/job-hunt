@@ -6,6 +6,7 @@ import { ChevronRightIcon, ExternalLinkIcon, FilePlusIcon, XIcon } from "lucide-
 import { convertLeadAction, dismissLeadAction, type LeadActionResult } from "@/app/leads/actions";
 import { STATUS_LABELS } from "@/applications/status";
 import type { CompanyApplication } from "@/leads/runs";
+import { WORK_MODE_LABELS, type WorkMode } from "@/leads/schema";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -17,7 +18,11 @@ export type LeadRow = {
   company: string;
   role: string;
   postingUrl: string;
-  remoteScope: string;
+  /** Where the role is, as the posting states it. */
+  location: string;
+  workMode: WorkMode;
+  /** The label of the location target the lead was found for. */
+  matchedTarget: string;
   salary: string | null;
   fitScore: number;
   rationale: string;
@@ -123,9 +128,14 @@ export function LeadActions({ lead, compact = false }: { lead: Pick<LeadRow, "id
   );
 }
 
+/** The lead's facts on one line: `location · work mode · salary · source`. */
+function detailLine(lead: LeadRow): string {
+  return [lead.location, WORK_MODE_LABELS[lead.workMode], lead.salary ?? "Salary not given", lead.source].join(" · ");
+}
+
 /**
- * Four columns, so the actions sit next to the lead instead of past a screen of wide cells: the lead itself (role,
- * company, rationale), then its details stacked and wrapping (remote scope, salary, source), then the actions.
+ * Three columns, so the actions sit next to the lead and the table never scrolls sideways: the fit score, the lead
+ * itself (role, company, rationale, its details on one wrapping line, and the target it matched), then the actions.
  */
 function LeadsTable({ leads }: { leads: LeadRow[] }) {
   return (
@@ -133,14 +143,12 @@ function LeadsTable({ leads }: { leads: LeadRow[] }) {
       <colgroup>
         <col className="w-14" />
         <col />
-        <col className="w-48 max-md:w-0" />
         <col className="w-52 max-sm:w-0" />
       </colgroup>
       <TableHeader>
         <TableRow>
           <TableHead className="pl-4 text-right">Fit</TableHead>
           <TableHead>Lead</TableHead>
-          <TableHead className="max-md:hidden">Details</TableHead>
           <TableHead className="pr-4 text-right max-sm:hidden">Actions</TableHead>
         </TableRow>
       </TableHeader>
@@ -156,19 +164,13 @@ function LeadsTable({ leads }: { leads: LeadRow[] }) {
               <p>{lead.company}</p>
               <AppliedBefore applications={lead.companyApplications} />
               <p className="mt-1 text-sm text-muted-foreground">{lead.rationale}</p>
+              <p className="mt-1 text-[13px] break-words text-muted-foreground">{detailLine(lead)}</p>
+              <p className="mt-0.5 text-[13px] break-words text-muted-foreground">Matched: {lead.matchedTarget}</p>
               {lead.seenAgain && <p className="mt-1 text-xs text-muted-foreground">Found again by a later search.</p>}
-              {/* Below 768px the details join the lead as a grey line; below 640px the actions follow them. */}
-              <p className="mt-1 text-[13px] text-muted-foreground md:hidden">
-                {[lead.remoteScope, lead.salary ?? "Salary not given", lead.source].join(" · ")}
-              </p>
+              {/* Below 640px the actions join the lead. */}
               <div className="mt-2 flex sm:hidden">
                 <LeadActions lead={lead} />
               </div>
-            </TableCell>
-            <TableCell className="space-y-0.5 whitespace-normal text-sm max-md:hidden">
-              <p>{lead.remoteScope}</p>
-              <p>{lead.salary ?? <span className="text-muted-foreground">Salary not given</span>}</p>
-              <p className="text-muted-foreground">{lead.source}</p>
             </TableCell>
             <TableCell className="pr-4 text-right max-sm:hidden">
               <LeadActions lead={lead} />

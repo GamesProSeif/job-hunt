@@ -15,6 +15,13 @@
       "when": 1796147058679,
       "tag": "0001_master_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796197779881,
+      "tag": "0002_location_targets",
+      "breakpoints": true
     }
   ]
 }

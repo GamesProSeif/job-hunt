@@ -7,11 +7,25 @@ import { ApplicationValidationError, todayIsoDate } from "@/applications/applica
 import { getDb } from "@/db/client";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
 import { claudeLeadsAgent } from "@/leads/claude-agent";
-import { saveSearchPreferences, SearchPreferencesValidationError, type SearchPreferencesField } from "@/leads/preferences";
+import { saveSearchPreferences, SearchPreferencesValidationError, type SearchPreferencesField, type SearchPreferencesIssue } from "@/leads/preferences";
 import { fetchJobDescription } from "@/leads/job-description";
 import { finishLeadsRun, LeadsRunInProgressError, startLeadsRun } from "@/leads/runs";
 import { convertLead, dismissLead, LeadNotFoundError } from "@/leads/triage";
 import { readFormValues, toPreferences, type PreferencesFormValues } from "./preferences-form";
+
+/** Errors on location target cards: by position, then by field of the card. */
+export type TargetErrors = Record<number, Record<string, string>>;
+
+/** The issues that name a location target, as errors on its card; the first issue for a field of a card wins. */
+function targetErrorsOf(issues: SearchPreferencesIssue[]): TargetErrors {
+  const errors: TargetErrors = {};
+  for (const { index, subfield, message } of issues) {
+    if (index === undefined) continue;
+    const card = (errors[index] ??= {});
+    card[subfield ?? "kind"] ??= message;
+  }
+  return errors;
+}
 
 /** The preferences form's result; on error it carries what was typed, so the form can show it again. */
 export type PreferencesFormState =
@@ -21,6 +35,8 @@ export type PreferencesFormState =
       status: "error";
       message: string;
       fieldErrors: Partial<Record<SearchPreferencesField, string>>;
+      /** Errors on the location target cards, by the card's position, then by the part of it at fault (see `SearchPreferencesIssue`). */
+      targetErrors: TargetErrors;
       submitted: PreferencesFormValues;
     };
 
@@ -31,11 +47,11 @@ export async function savePreferencesAction(_previous: PreferencesFormState, for
     saveSearchPreferences(getDb(), toPreferences(submitted));
   } catch (error) {
     if (error instanceof SearchPreferencesValidationError) {
-      const fieldErrors = Object.fromEntries(error.issues.map((issue) => [issue.field, issue.message]));
-      return { status: "error", message: "Fix the highlighted fields.", fieldErrors, submitted };
+      const fieldErrors = Object.fromEntries(error.issues.filter((issue) => issue.index === undefined).map((issue) => [issue.field, issue.message]));
+      return { status: "error", message: "Fix the highlighted fields.", fieldErrors, targetErrors: targetErrorsOf(error.issues), submitted };
     }
     if (error instanceof CvVersionNotFoundError) {
-      return { status: "error", message: error.message, fieldErrors: { baseCvVersionId: "Pick an existing CV version." }, submitted };
+      return { status: "error", message: error.message, fieldErrors: { baseCvVersionId: "Pick an existing CV version." }, targetErrors: {}, submitted };
     }
     throw error;
   }

@@ -12,9 +12,12 @@ const input = {
   preferences: {
     ...DEFAULT_SEARCH_PREFERENCES,
     targetRoles: ["Full-Stack Engineer (AI / LLM Applications)"],
-    remoteScopes: ["worldwide" as const, "emea" as const, "gulf" as const],
+    locationTargets: [
+      { kind: "remote" as const, worldwide: true, regions: [], countries: [], minSalary: { amount: 60000, currency: "USD" } },
+      { kind: "country" as const, country: "DE" as const, workModes: ["on-site" as const, "hybrid" as const] },
+      { kind: "city" as const, country: "EG" as const, city: "Cairo", workModes: ["hybrid" as const], minSalary: { amount: 400000, currency: "EGP" } },
+    ],
     timezone: "Europe/Berlin",
-    minSalaryUsd: 60000,
     excludedCompanies: ["Globex"],
   },
   dismissed: [{ company: "Initech", role: "Prompt Engineer", postingUrl: "https://initech.example/jobs/7" }],
@@ -68,9 +71,46 @@ describe("the Claude leads agent", () => {
     await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
 
     const { prompt } = query.calls[0];
-    for (const text of ["Full-Stack Engineer (AI / LLM Applications)", "Worldwide, EMEA, Gulf", "Europe/Berlin", "60,000", "Globex", input.cv.header.name, "Initech: Prompt Engineer (https://initech.example/jobs/7)"]) {
+    for (const text of ["Full-Stack Engineer (AI / LLM Applications)", "Europe/Berlin", "Globex", input.cv.header.name, "Initech: Prompt Engineer (https://initech.example/jobs/7)"]) {
       expect(prompt).toContain(text);
     }
+  });
+
+  it("lists the location targets in order, numbered from 0, with their labels and minimums", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+
+    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+
+    const { prompt } = query.calls[0];
+    expect(prompt).toContain("0. Remote · Worldwide (minimum 60,000 USD a year)");
+    expect(prompt).toContain("1. On-site/Hybrid · Germany\n");
+    expect(prompt).toContain("2. Hybrid · Cairo, Egypt (minimum 400,000 EGP a year)");
+    expect(prompt.indexOf("0. Remote")).toBeLessThan(prompt.indexOf("1. On-site/Hybrid"));
+    expect(prompt.indexOf("1. On-site/Hybrid")).toBeLessThan(prompt.indexOf("2. Hybrid"));
+  });
+
+  it("chooses sources by target kind, with no region-specific boards", async () => {
+    const query = fakeQuery([success({ leads: [] })]);
+
+    await createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })(input);
+
+    const system = String(query.calls[0].options?.systemPrompt);
+    for (const text of ["Who is hiring", "Wellfound", "career pages", "main job boards", "LinkedIn"]) expect(system).toContain(text);
+    expect(system).not.toMatch(/Gulf|EMEA/);
+    expect(system).toMatch(/every target/);
+  });
+
+  it("asks for time-zone overlap only when a target is remote", async () => {
+    const query = fakeQuery([success({ leads: [] }), success({ leads: [] })]);
+    const agent = createClaudeLeadsAgent({ query, env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
+    const inPerson = { ...input, preferences: { ...input.preferences, locationTargets: input.preferences.locationTargets.slice(1) } };
+
+    await agent(input);
+    await agent(inPerson);
+
+    expect(query.calls[0].prompt).toContain("Europe/Berlin");
+    expect(query.calls[1].prompt).not.toContain("Europe/Berlin");
+    expect(String(query.calls[0].options?.systemPrompt)).toMatch(/time-zone overlap[^.]*only[^.]*remote target/i);
   });
 
   it("refuses to run without the token, explaining how to set it up", async () => {
@@ -130,6 +170,8 @@ describe("the Claude leads agent", () => {
 
     const schema = JSON.stringify(query.calls[0].options?.outputFormat?.schema);
     expect(schema).toContain('"postingUrl"');
+    for (const field of ["location", "workMode", "targetIndex"]) expect(schema).toContain(`"${field}"`);
+    expect(schema).not.toContain("remoteScope");
     expect(schema).not.toMatch(/"format"|"minimum"|"maximum"|"minLength"/);
     // Claude Code rejects a draft 2020-12 schema ("no schema with key or ref").
     expect(query.calls[0].options?.outputFormat?.schema.$schema).toBe("http://json-schema.org/draft-07/schema#");

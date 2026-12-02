@@ -4,15 +4,18 @@ import { useActionState } from "react";
 import { savePreferencesAction, type PreferencesFormState } from "@/app/leads/actions";
 import type { PreferencesFormValues } from "@/app/leads/preferences-form";
 import type { SearchPreferencesField } from "@/leads/preferences";
-import { REMOTE_SCOPES, REMOTE_SCOPE_LABELS } from "@/leads/schema";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LocationTargetsEditor } from "@/components/location-targets-editor";
 import { SelectField } from "@/components/select-field";
 import { Textarea } from "@/components/ui/textarea";
 
 type Props = { initial: PreferencesFormValues; cvVersions: { id: number; name: string }[] };
+
+/** Stable, so an editor with no errors does not take every render for a new save. */
+const NO_TARGET_ERRORS = {};
 
 function FieldError({ name, error }: { name: SearchPreferencesField; error?: string }) {
   return error ? (
@@ -28,8 +31,9 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
   // React resets the form after each submit; after a failed save, reset it to what the user typed.
   const values = state.status === "error" ? state.submitted : initial;
   const errors = state.status === "error" ? state.fieldErrors : {};
+  const targetErrors = state.status === "error" ? state.targetErrors : NO_TARGET_ERRORS;
 
-  const fieldProps = (name: Exclude<SearchPreferencesField, "remoteScopes">) => ({
+  const fieldProps = (name: Exclude<SearchPreferencesField, "locationTargets">) => ({
     id: `preferences-${name}`,
     name,
     defaultValue: values[name],
@@ -38,7 +42,7 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
   });
 
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid content-start gap-1.5">
           <Label htmlFor="preferences-targetRoles">Target roles, one per line</Label>
@@ -50,31 +54,10 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
           <Textarea {...fieldProps("excludedCompanies")} className="min-h-24" />
           <FieldError name="excludedCompanies" error={errors.excludedCompanies} />
         </div>
-        <fieldset
-          className="grid content-start gap-1.5"
-          aria-invalid={errors.remoteScopes ? true : undefined}
-          aria-describedby={errors.remoteScopes ? "preferences-remoteScopes-error" : undefined}
-        >
-          <legend className="mb-1.5 text-sm font-medium">Remote scope</legend>
-          <div className="flex flex-wrap gap-4">
-            {REMOTE_SCOPES.map((scope) => (
-              <label key={scope} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="remoteScopes" value={scope} defaultChecked={values.remoteScopes.includes(scope)} className="size-4" />
-                {REMOTE_SCOPE_LABELS[scope]}
-              </label>
-            ))}
-          </div>
-          <FieldError name="remoteScopes" error={errors.remoteScopes} />
-        </fieldset>
         <div className="grid content-start gap-1.5">
           <Label htmlFor="preferences-timezone">Time zone</Label>
           <Input {...fieldProps("timezone")} placeholder="Europe/London" />
           <FieldError name="timezone" error={errors.timezone} />
-        </div>
-        <div className="grid content-start gap-1.5">
-          <Label htmlFor="preferences-minSalaryUsd">Minimum salary (USD a year)</Label>
-          <Input {...fieldProps("minSalaryUsd")} inputMode="numeric" placeholder="No minimum" />
-          <FieldError name="minSalaryUsd" error={errors.minSalaryUsd} />
         </div>
         <div className="grid content-start gap-1.5">
           <Label htmlFor="preferences-baseCvVersionId">Base CV</Label>
@@ -90,6 +73,21 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
           <FieldError name="baseCvVersionId" error={errors.baseCvVersionId} />
         </div>
       </div>
+      <section className="grid gap-2" aria-labelledby="preferences-locationTargets-heading">
+        <div>
+          <h3 id="preferences-locationTargets-heading" className="text-sm font-medium">
+            Location targets
+          </h3>
+          <p className="text-sm text-muted-foreground">Where you want to work, most preferred first. The search covers each one.</p>
+        </div>
+        <LocationTargetsEditor
+          // Remount when the saved targets change (say, duplicates were dropped), since the cards keep their own state.
+          key={JSON.stringify(initial.locationTargets)}
+          initial={values.locationTargets}
+          errors={targetErrors}
+          listError={errors.locationTargets}
+        />
+      </section>
       {state.status === "error" && Object.keys(state.fieldErrors).length === 0 && (
         <Alert variant="destructive">
           <AlertDescription>{state.message}</AlertDescription>

@@ -2,7 +2,8 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { LeadsAgentEvent } from "./progress";
 import type { LeadsAgent, LeadsAgentInput } from "./runs";
-import { LEADS_OUTPUT_JSON_SCHEMA, REMOTE_SCOPE_LABELS } from "./schema";
+import { targetLabel, type LocationTarget } from "./locations";
+import { LEADS_OUTPUT_JSON_SCHEMA } from "./schema";
 
 /** The Agent SDK's `query`, as the agent calls it; injected in tests so they run without the network. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
@@ -27,40 +28,56 @@ const PROGRESS_TOOLS = [`mcp__${PROGRESS_SERVER}__set_search_plan`, `mcp__${PROG
 const MAX_PLAN_STEPS = 15;
 const MAX_DETAIL_LENGTH = 80;
 
-const SYSTEM_PROMPT = `You find job leads for one job seeker. Search the web for currently open, fully remote roles that fit their CV and search preferences, then return them as structured output.
+const SYSTEM_PROMPT = `You find job leads for one job seeker. Search the web for currently open roles that fit their CV and search preferences and match one of their location targets, then return them as structured output.
 
-Search widely: company career pages, Hacker News "Who is hiring" threads, Wellfound, We Work Remotely, Remotive, Himalayas, LinkedIn, and remote job boards for the Gulf and EMEA. Open postings to confirm they are live, remote, and open to someone in the seeker's time zone and region.
+The seeker's location targets are numbered from 0 in their order of preference. Choose where to search by the kind of target:
+- Remote targets: remote job boards, Hacker News "Who is hiring" threads, Wellfound and company career pages.
+- Country targets: that country's main job boards, and LinkedIn searches filtered to the country.
+- City targets: LinkedIn and local searches for the city. A city target covers the city and its metropolitan area or other names for it, not separate nearby cities.
+A country or city target accepts the work modes it names (on-site, hybrid or both); a remote target accepts only roles that are fully remote and open to the places it names.
+Open postings to confirm they are live and match a target.
 
 Return only roles you found a real posting for. For each lead give:
 - company and role as the posting names them
 - postingUrl: the posting's own URL (https), not a search results page
-- remoteScope: where the role may be worked from, as the posting says (e.g. "Worldwide", "EMEA", "Gulf", "Europe +/- 3h")
+- location: where the role is, as the posting states it (e.g. "Dubai, UAE", "Remote, Europe")
+- workMode: "remote", "hybrid" or "on-site"
+- targetIndex: the number of the first target, in list order, that the lead matches
 - salary: as advertised (e.g. "$90k-$120k"); leave it out when the posting gives none, never guess
 - fitScore: 0-100, how well the role fits the CV and preferences
 - rationale: one or two sentences on why it fits, and any concern (time zone, seniority, stack)
 - source: where you found it (e.g. "Wellfound", "HN Who is hiring (November 2026)", "Company site")
 
 Report your progress so the seeker can see how far you have got:
-- Before searching, call set_search_plan with the steps you will take, one per source or search angle (4-10 steps, e.g. "Hacker News Who is hiring", "Wellfound: AI engineer roles", "Gulf remote job boards"). If you change course, call it again with the full revised plan.
+- Before searching, call set_search_plan with the steps you will take, one per source or search angle (4-10 steps). The plan must cover every target with at least one step. If you change course, call it again with the full revised plan.
 - Each time you finish a step, call complete_step with its number (0 for the first step). Complete every step before giving your answer.
 
-Leave out companies the seeker excluded, roles below their minimum salary when the salary is known, and roles that are not remote or not open to their region. Aim for 10-25 good leads; fewer good leads beat many weak ones.`;
+Leave out companies the seeker excluded. A target may have a minimum yearly salary: when a lead's salary is given and is below the minimum of the target it matches, leave the lead out, converting currency and pay period yourself; keep leads whose salary is not given. Time-zone overlap with the seeker's working hours is required only for leads that match a remote target. Aim for 10-25 good leads; fewer good leads beat many weak ones.`;
 
 function joined(items: string[]): string {
   return items.length ? items.join("; ") : "none";
 }
 
+/** A target as listed in the prompt: "<number>. <label>", with its minimum when it has one. */
+function targetLine(target: LocationTarget, index: number): string {
+  const minimum = target.minSalary
+    ? ` (minimum ${target.minSalary.amount.toLocaleString("en-US")} ${target.minSalary.currency} a year)`
+    : "";
+  return `${index}. ${targetLabel(target)}${minimum}`;
+}
+
 function buildPrompt({ cv, preferences, dismissed }: LeadsAgentInput): string {
-  const scopes = preferences.remoteScopes.map((scope) => REMOTE_SCOPE_LABELS[scope]).join(", ");
-  const salary = preferences.minSalaryUsd === null ? "no minimum" : `$${preferences.minSalaryUsd.toLocaleString("en-US")} a year`;
+  const targets = preferences.locationTargets.map(targetLine).join("\n");
+  const hasRemote = preferences.locationTargets.some((target) => target.kind === "remote");
+  const timezone = hasRemote ? `- My time zone: ${preferences.timezone} (roles matched to remote targets need reasonable working-hours overlap)\n` : "";
   return `Find job leads for me.
 
 Search preferences:
 - Target roles: ${joined(preferences.targetRoles)}
-- Remote scope: ${scopes} (roles must be open to someone working from these regions)
-- My time zone: ${preferences.timezone} (roles need reasonable working-hours overlap)
-- Minimum salary: ${salary}
-- Excluded companies: ${joined(preferences.excludedCompanies)}
+${timezone}- Excluded companies: ${joined(preferences.excludedCompanies)}
+
+My location targets, most preferred first (a lead's targetIndex is its number here):
+${targets}
 
 Leads I dismissed (don't return these roles again): ${joined(dismissed.map((lead) => `${lead.company}: ${lead.role} (${lead.postingUrl})`))}
 

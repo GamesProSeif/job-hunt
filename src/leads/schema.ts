@@ -1,15 +1,11 @@
 import { z } from "zod";
 
-/** Where a role may be worked from, as the user filters for it. */
-export const REMOTE_SCOPES = ["worldwide", "emea", "gulf"] as const;
-export type RemoteScope = (typeof REMOTE_SCOPES)[number];
+/** How a role is worked. */
+export const WORK_MODES = ["remote", "hybrid", "on-site"] as const;
+export type WorkMode = (typeof WORK_MODES)[number];
 
-/** How each remote scope is shown and described to the agent. */
-export const REMOTE_SCOPE_LABELS: Record<RemoteScope, string> = {
-  worldwide: "Worldwide",
-  emea: "EMEA",
-  gulf: "Gulf",
-};
+/** How each work mode is shown. */
+export const WORK_MODE_LABELS: Record<WorkMode, string> = { remote: "Remote", hybrid: "Hybrid", "on-site": "On-site" };
 
 /** Where a leads run is: running until the agent finishes, then succeeded or failed. */
 export type LeadRunStatus = "running" | "succeeded" | "failed";
@@ -33,7 +29,13 @@ export const leadSchema = z.object({
     .string({ error: "Give the posting's full URL, starting with https://." })
     .trim()
     .pipe(z.url({ protocol: /^https?$/, error: "Give the posting's full URL, starting with https://." })),
-  remoteScope: required("remote scope, e.g. Worldwide, EMEA or Gulf"),
+  location: required("location, as the posting states it"),
+  workMode: z.enum(WORK_MODES, { error: "Give the work mode: remote, hybrid or on-site." }),
+  // The run checks it against the location targets and drops a lead that matches none, so a bad value is not a schema error.
+  targetIndex: z
+    .unknown()
+    .optional()
+    .transform((index) => (typeof index === "number" && Number.isInteger(index) ? index : null)),
   salary: z
     .string()
     .trim()
@@ -112,7 +114,9 @@ export const LEADS_OUTPUT_JSON_SCHEMA = z.toJSONSchema(
         company: z.string(),
         role: z.string(),
         postingUrl: z.string(),
-        remoteScope: z.string(),
+        location: z.string(),
+        workMode: z.enum(WORK_MODES),
+        targetIndex: z.number(),
         salary: z.string().optional(),
         fitScore: z.number(),
         rationale: z.string(),

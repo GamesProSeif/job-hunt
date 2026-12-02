@@ -4,41 +4,47 @@ import type { Db } from "@/db/client";
 import { searchPreferences } from "@/db/schema";
 import { CvVersionNotFoundError } from "@/cv/manage-versions";
 import { getCvVersion } from "@/cv/versions";
-import { REMOTE_SCOPES, type RemoteScope } from "./schema";
+import { locationTargetsSchema, type LocationTarget } from "./locations";
 
 /** What the leads agent searches for. */
 export type SearchPreferences = {
   targetRoles: string[];
-  remoteScopes: RemoteScope[];
+  /** Where to look for work, most preferred first. Saved preferences have at least one. */
+  locationTargets: LocationTarget[];
   /** An IANA time zone, e.g. "Europe/London". */
   timezone: string;
-  /** Minimum yearly salary in US dollars; null for no minimum. */
-  minSalaryUsd: number | null;
   excludedCompanies: string[];
   /** The CV version leads are matched against; null for the newest version. */
   baseCvVersionId: number | null;
 };
 
 export type SearchPreferencesField = keyof SearchPreferences;
-export type SearchPreferencesIssue = { field: SearchPreferencesField; message: string };
+/**
+ * One invalid field. For a problem in one location target, `index` is the target's position and `subfield` the part
+ * of it at fault ("kind", "worldwide", "regions", "countries", "country", "city", "workModes", "minAmount" or "minCurrency").
+ */
+export type SearchPreferencesIssue = { field: SearchPreferencesField; message: string; index?: number; subfield?: string };
 
 /** The preferences failed validation; `issues` names each offending field. Nothing was saved. */
 export class SearchPreferencesValidationError extends Error {
   readonly issues: SearchPreferencesIssue[];
 
   constructor(issues: SearchPreferencesIssue[]) {
-    super(`Invalid search preferences:\n${issues.map((i) => `  ${i.field}: ${i.message}`).join("\n")}`);
+    super(
+      `Invalid search preferences:\n${issues
+        .map((i) => `  ${i.field}${i.index === undefined ? "" : `[${i.index}]`}: ${i.message}`)
+        .join("\n")}`,
+    );
     this.name = "SearchPreferencesValidationError";
     this.issues = issues;
   }
 }
 
-/** The preferences until the user saves their own: no roles, no remote scopes, the system's time zone. */
+/** The preferences until the user saves their own: no roles, no location targets, the system's time zone. */
 export const DEFAULT_SEARCH_PREFERENCES: SearchPreferences = {
   targetRoles: [],
-  remoteScopes: [],
+  locationTargets: [],
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  minSalaryUsd: null,
   excludedCompanies: [],
   baseCvVersionId: null,
 };
@@ -70,26 +76,32 @@ const textList = z.array(z.string()).transform((items) => {
 
 const preferencesSchema = z.object({
   targetRoles: textList.refine((roles) => roles.length > 0, "Give at least one target role."),
-  remoteScopes: z
-    .array(z.enum(REMOTE_SCOPES, { error: "Pick worldwide, EMEA or Gulf." }))
-    .min(1, "Pick at least one remote scope.")
-    .transform((scopes) => REMOTE_SCOPES.filter((scope) => scopes.includes(scope))),
+  locationTargets: locationTargetsSchema,
   timezone: z.string().trim().refine(isTimeZone, "Give a time zone such as Europe/London."),
-  minSalaryUsd: z
-    .number({ error: "Give the minimum salary as a whole number of US dollars." })
-    .int("Give the minimum salary as a whole number of US dollars.")
-    .min(0, "Give the minimum salary as a whole number of US dollars.")
-    .nullable(),
   excludedCompanies: textList,
   baseCvVersionId: z.number({ error: "Pick an existing CV version." }).int("Pick an existing CV version.").positive("Pick an existing CV version.").nullable(),
 });
+
+/** The part of a location target an issue's path points at, as the form names it. */
+function subfieldOf(path: PropertyKey[]): string | undefined {
+  const [, key, nested] = path;
+  if (key === "minSalary") return nested === "currency" ? "minCurrency" : "minAmount";
+  return typeof key === "string" ? key : undefined;
+}
+
+function toIssue(issue: { path: PropertyKey[]; message: string }): SearchPreferencesIssue {
+  const field = issue.path[0] as SearchPreferencesField;
+  const index = field === "locationTargets" && typeof issue.path[1] === "number" ? issue.path[1] : undefined;
+  if (index === undefined) return { field, message: issue.message };
+  return { field, index, subfield: subfieldOf(issue.path.slice(1)), message: issue.message };
+}
 
 /** The saved search preferences, or the defaults before any are saved. */
 export function getSearchPreferences(db: Db): SearchPreferences {
   const row = db.select().from(searchPreferences).where(eq(searchPreferences.id, PREFERENCES_ROW_ID)).get();
   if (!row) return DEFAULT_SEARCH_PREFERENCES;
-  const { targetRoles, remoteScopes, timezone, minSalaryUsd, excludedCompanies, baseCvVersionId } = row;
-  return { targetRoles, remoteScopes, timezone, minSalaryUsd, excludedCompanies, baseCvVersionId };
+  const { targetRoles, locationTargets, timezone, excludedCompanies, baseCvVersionId } = row;
+  return { targetRoles, locationTargets, timezone, excludedCompanies, baseCvVersionId };
 }
 
 /**
@@ -99,9 +111,7 @@ export function getSearchPreferences(db: Db): SearchPreferences {
 export function saveSearchPreferences(db: Db, input: SearchPreferences): SearchPreferences {
   const parsed = preferencesSchema.safeParse(input);
   if (!parsed.success) {
-    throw new SearchPreferencesValidationError(
-      parsed.error.issues.map((issue) => ({ field: issue.path[0] as SearchPreferencesField, message: issue.message })),
-    );
+    throw new SearchPreferencesValidationError(parsed.error.issues.map(toIssue));
   }
   const values = parsed.data;
   if (values.baseCvVersionId !== null && !getCvVersion(db, values.baseCvVersionId)) {

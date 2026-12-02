@@ -5,6 +5,7 @@ import type { ApplicationStatus } from "@/applications/status";
 import type { Cv } from "@/cv/schema";
 import { getCvVersion, getNewestCvVersion } from "@/cv/versions";
 import { getSearchPreferences, type SearchPreferences } from "./preferences";
+import { targetLabel } from "./locations";
 import { leadLabel, parseLeads, type DroppedLead, type ParsedLead, type ValidLead } from "./schema";
 import { companyKey, companyRoleKey, urlKey } from "./dedupe";
 import { applyLeadsEvent, INITIAL_PROGRESS, type LeadsAgentEvent } from "./progress";
@@ -87,13 +88,15 @@ function applicationsByCompany(db: Db): Map<string, CompanyApplication[]> {
 /**
  * Every lead grouped by the run that first found it, newest run first. A lead found again later stays in its first
  * run's group (its `lastRunId` says when it was last seen). Runs that found nothing new have no group. Each lead lists
- * the applications already made to its company.
+ * the applications already made to its company. With `salaryListedOnly`, leads with no salary are left out (and so
+ * are groups left empty).
  */
-export function listLeadGroups(db: Db): LeadGroup[] {
+export function listLeadGroups(db: Db, { salaryListedOnly = false }: { salaryListedOnly?: boolean } = {}): LeadGroup[] {
   const runs = new Map(db.select().from(leadRuns).all().map((run) => [run.id, run]));
   const byCompany = applicationsByCompany(db);
   const groups = new Map<number | null, LeadGroup>();
   for (const row of listLeads(db)) {
+    if (salaryListedOnly && !row.salary) continue;
     const companyApplications = (byCompany.get(companyKey(row.company)) ?? []).filter((a) => a.id !== row.applicationId);
     const lead = { ...row, companyApplications };
     const runId = lead.firstRunId !== null && runs.has(lead.firstRunId) ? lead.firstRunId : null;
@@ -145,24 +148,42 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Split off leads from excluded companies, reporting each as dropped. */
-function withoutExcluded(found: ParsedLead[], excludedCompanies: string[]): { kept: ValidLead[]; dropped: DroppedLead[] } {
-  const excluded = new Set(excludedCompanies.map(companyKey));
-  const kept: ValidLead[] = [];
+const NO_TARGET_REASON = "Matches none of the location targets";
+
+/** A lead that passed screening, with the label of the location target it matched. */
+type KeptLead = ValidLead & { matchedTarget: string };
+
+/**
+ * Split off leads to drop, reporting each with every reason: one from an excluded company, or whose target index is
+ * missing or past the targets. The rest carry the label of their target as it reads now.
+ */
+function screened(found: ParsedLead[], preferences: SearchPreferences): { kept: KeptLead[]; dropped: DroppedLead[] } {
+  const excluded = new Set(preferences.excludedCompanies.map(companyKey));
+  const labels = preferences.locationTargets.map(targetLabel);
+  const kept: KeptLead[] = [];
   const dropped: DroppedLead[] = [];
   for (const { index, lead } of found) {
-    if (excluded.has(companyKey(lead.company))) {
-      dropped.push({ index, label: leadLabel(lead.company, lead.role)!, reasons: [`${lead.company} is in the excluded companies.`] });
-    } else kept.push(lead);
+    const reasons: string[] = [];
+    if (excluded.has(companyKey(lead.company))) reasons.push(`${lead.company} is in the excluded companies.`);
+    const matchedTarget = lead.targetIndex === null ? undefined : labels[lead.targetIndex];
+    if (matchedTarget === undefined) reasons.push(NO_TARGET_REASON);
+    if (reasons.length > 0 || matchedTarget === undefined) dropped.push({ index, label: leadLabel(lead.company, lead.role)!, reasons });
+    else kept.push({ ...lead, matchedTarget });
   }
   return { kept, dropped };
+}
+
+/** The lead's columns: all but the agent's `targetIndex`, which only means something against the targets of the run that found it. */
+function leadColumns(lead: KeptLead) {
+  const { company, role, postingUrl, location, workMode, matchedTarget, salary, fitScore, rationale, source } = lead;
+  return { company, role, postingUrl, location, workMode, matchedTarget, salary, fitScore, rationale, source };
 }
 
 /**
  * Store the run's leads: a lead already known (by posting URL, or company and role) is updated, not added again.
  * Returns how many distinct leads the run found, and how many of them are new.
  */
-function storeLeads(db: Db, runId: number, found: ValidLead[]): { found: number; added: number } {
+function storeLeads(db: Db, runId: number, found: KeptLead[]): { found: number; added: number } {
   const leadIds = new Set<number>();
   let added = 0;
   const now = new Date();
@@ -180,7 +201,9 @@ function storeLeads(db: Db, runId: number, found: ValidLead[]): { found: number;
       // dismissed lead stays dismissed.
       db.update(leads)
         .set({
-          remoteScope: lead.remoteScope,
+          location: lead.location,
+          workMode: lead.workMode,
+          matchedTarget: lead.matchedTarget,
           salary: lead.salary ?? existing.salary,
           fitScore: lead.fitScore,
           rationale: lead.rationale,
@@ -194,7 +217,7 @@ function storeLeads(db: Db, runId: number, found: ValidLead[]): { found: number;
     } else {
       const row = db
         .insert(leads)
-        .values({ ...lead, ...keys, firstRunId: runId, lastRunId: runId, createdAt: now, updatedAt: now })
+        .values({ ...leadColumns(lead), ...keys, firstRunId: runId, lastRunId: runId, createdAt: now, updatedAt: now })
         .returning({ id: leads.id })
         .get();
       leadIds.add(row.id);
@@ -247,8 +270,8 @@ async function runAgentAndStore(db: Db, runId: number, agent: LeadsAgent): Promi
 
   const parsed = parseLeads(output);
   if (!parsed.usable) return recordFailure(db, runId, parsed.error);
-  const { kept, dropped: excluded } = withoutExcluded(parsed.leads, preferences.excludedCompanies);
-  const droppedLeads = [...parsed.dropped, ...excluded].sort((a, b) => a.index - b.index);
+  const { kept, dropped: screenedOut } = screened(parsed.leads, preferences);
+  const droppedLeads = [...parsed.dropped, ...screenedOut].sort((a, b) => a.index - b.index);
 
   try {
     return db.transaction((tx) => {

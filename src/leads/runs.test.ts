@@ -28,7 +28,9 @@ const acme = {
   company: "Acme",
   role: "AI Engineer",
   postingUrl: "https://acme.example/jobs/42",
-  remoteScope: "EMEA",
+  location: "Remote, Europe",
+  workMode: "remote",
+  targetIndex: 0,
   salary: "$90k-$120k",
   fitScore: 70,
   rationale: "LLM product work.",
@@ -57,7 +59,59 @@ describe("a leads run", () => {
       ["Beta", 90],
       ["Acme", 70],
     ]);
-    expect(listLeads(db)[1]).toMatchObject(acme);
+    const { targetIndex, ...stored } = acme;
+    expect(targetIndex).toBe(0);
+    expect(listLeads(db)[1]).toMatchObject({ ...stored, matchedTarget: "Remote · Worldwide" });
+  });
+
+  it("stores each lead's location, work mode and the label of the target it matched", async () => {
+    saveSearchPreferences(db, {
+      ...sampleSearchPreferences,
+      locationTargets: [...sampleSearchPreferences.locationTargets, { kind: "city", country: "AE", city: "Dubai", workModes: ["hybrid"] }],
+    });
+
+    await runLeadsSearch(db, agentReturning([acme, { ...beta, location: "Dubai, UAE", workMode: "hybrid", targetIndex: 1 }]));
+
+    expect(listLeads(db).map((lead) => [lead.company, lead.location, lead.workMode, lead.matchedTarget])).toEqual([
+      ["Beta", "Dubai, UAE", "hybrid", "Hybrid · Dubai, United Arab Emirates"],
+      ["Acme", "Remote, Europe", "remote", "Remote · Worldwide"],
+    ]);
+    expect(listLeads(db)[1]).not.toHaveProperty("targetIndex");
+  });
+
+  it("drops a lead whose target index is missing or out of range", async () => {
+    const withoutIndex: Partial<typeof acme> = { ...acme, company: "Gamma" };
+    delete withoutIndex.targetIndex;
+
+    const run = await runLeadsSearch(
+      db,
+      agentReturning([acme, withoutIndex, { ...acme, company: "Delta", targetIndex: 1 }, { ...acme, company: "Eps", targetIndex: -1 }]),
+    );
+
+    expect(run).toMatchObject({ status: "succeeded", leadsFound: 1 });
+    expect(run.droppedLeads).toEqual([
+      { index: 1, label: "Gamma: AI Engineer", reasons: ["Matches none of the location targets"] },
+      { index: 2, label: "Delta: AI Engineer", reasons: ["Matches none of the location targets"] },
+      { index: 3, label: "Eps: AI Engineer", reasons: ["Matches none of the location targets"] },
+    ]);
+  });
+
+  it("gives every reason when a lead is dropped for several", async () => {
+    saveSearchPreferences(db, { ...sampleSearchPreferences, excludedCompanies: ["Beta"] });
+
+    const run = await runLeadsSearch(db, agentReturning([{ ...beta, targetIndex: 5 }]));
+
+    expect(run.droppedLeads).toEqual([
+      { index: 0, label: "Beta: AI Engineer", reasons: ["Beta is in the excluded companies.", "Matches none of the location targets"] },
+    ]);
+  });
+
+  it("keeps a lead's matched target as it read when the run found it, when the targets are edited afterwards", async () => {
+    await runLeadsSearch(db, agentReturning([acme]));
+
+    saveSearchPreferences(db, { ...sampleSearchPreferences, locationTargets: [{ kind: "country", country: "DE", workModes: ["hybrid"] }] });
+
+    expect(listLeads(db)[0].matchedTarget).toBe("Remote · Worldwide");
   });
 
   it("gives the agent the search preferences and the newest CV version by default", async () => {
@@ -179,6 +233,15 @@ describe("de-duplicating leads across runs", () => {
     expect(lead).toMatchObject({ fitScore: 75, salary: "$90k-$120k", postingUrl: acme.postingUrl, firstRunId: 1, lastRunId: 2 });
   });
 
+  it("refreshes a lead's location, work mode and matched target when a later run finds it again", async () => {
+    await runLeadsSearch(db, agentReturning([acme]));
+    saveSearchPreferences(db, { ...sampleSearchPreferences, locationTargets: [{ kind: "country", country: "DE", workModes: ["hybrid"] }] });
+
+    await runLeadsSearch(db, agentReturning([{ ...acme, location: "Berlin, Germany", workMode: "hybrid" }]));
+
+    expect(listLeads(db)[0]).toMatchObject({ location: "Berlin, Germany", workMode: "hybrid", matchedTarget: "Hybrid · Germany" });
+  });
+
   it("treats the same company and role at another URL as the same lead", async () => {
     await runLeadsSearch(db, agentReturning([acme]));
 
@@ -242,6 +305,18 @@ describe("leads grouped by search", () => {
       [first.id, ["Beta", "Acme"]],
     ]);
     expect(groups[1].leads[1].lastRunId).toBe(second.id);
+  });
+
+  it("can leave out leads with no salary, and the groups they empty, without touching the full list", async () => {
+    const gamma = { ...acme, company: "Gamma", postingUrl: "https://gamma.example/jobs/9", salary: undefined };
+    await runLeadsSearch(db, agentReturning([acme, beta]));
+    const second = await runLeadsSearch(db, agentReturning([gamma]));
+
+    const listed = listLeadGroups(db, { salaryListedOnly: true });
+
+    expect(listed.map((group) => group.leads.map((lead) => lead.company))).toEqual([["Beta", "Acme"]]);
+    expect(listLeadGroups(db).map((group) => group.run?.id)).toEqual([second.id, second.id - 1]);
+    expect(listLeads(db).map((lead) => lead.company)).toContain("Gamma");
   });
 
   it("has no groups before any lead is found", () => {

@@ -186,7 +186,7 @@ async function NextLeads() {
                   <ArrowUpRightIcon className="ml-1 inline size-3.5 align-[-2px] text-muted-foreground" aria-label="(opens the posting)" />
                 </a>
                 <p className="text-[13px] text-muted-foreground">
-                  {lead.company} · {lead.remoteScope}
+                  {lead.company} · {lead.location}
                   {lead.salary ? ` · ${lead.salary}` : ""}
                 </p>
               </div>

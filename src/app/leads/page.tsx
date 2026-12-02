@@ -7,6 +7,7 @@ import { getSearchPreferences } from "@/leads/preferences";
 import { getLatestLeadsRun, listLeadGroups, type LeadGroup, type LeadsRun } from "@/leads/runs";
 import { LeadGroups, type LeadGroupView } from "@/components/lead-groups";
 import { LeadsRunPanel, type LeadsRunSummary } from "@/components/leads-run-panel";
+import { SalaryFilter } from "@/components/salary-filter";
 import { SearchPreferencesForm } from "@/components/search-preferences-form";
 import { toFormValues } from "./preferences-form";
 import { ChevronRightIcon } from "lucide-react";
@@ -33,7 +34,9 @@ function toGroupView({ run, leads }: LeadGroup): LeadGroupView {
       company: lead.company,
       role: lead.role,
       postingUrl: lead.postingUrl,
-      remoteScope: lead.remoteScope,
+      location: lead.location,
+      workMode: lead.workMode,
+      matchedTarget: lead.matchedTarget,
       salary: lead.salary,
       fitScore: lead.fitScore,
       rationale: lead.rationale,
@@ -45,11 +48,26 @@ function toGroupView({ run, leads }: LeadGroup): LeadGroupView {
   };
 }
 
-async function Leads() {
+type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
+
+async function Leads({ searchParams }: { searchParams: SearchParams }) {
+  const { salary } = await searchParams;
   await connection();
-  const groups = listLeadGroups(getDb());
-  if (groups.length === 0) return <p className="text-muted-foreground">No leads yet. Run a search to find some.</p>;
-  return <LeadGroups groups={groups.map(toGroupView)} />;
+  const listedOnly = salary === "listed";
+  const db = getDb();
+  const groups = listLeadGroups(db, { salaryListedOnly: listedOnly });
+  // Without the filter, nothing listed means no leads at all; with it, the switch has to stay to turn it off.
+  if (groups.length === 0 && !listedOnly) return <p className="text-muted-foreground">No leads yet. Run a search to find some.</p>;
+  return (
+    <div className="space-y-3">
+      <SalaryFilter listedOnly={listedOnly} />
+      {groups.length === 0 ? (
+        <p className="text-muted-foreground">No leads with a salary listed.</p>
+      ) : (
+        <LeadGroups groups={groups.map(toGroupView)} />
+      )}
+    </div>
+  );
 }
 
 async function Preferences() {
@@ -58,7 +76,7 @@ async function Preferences() {
   return <SearchPreferencesForm initial={toFormValues(getSearchPreferences(db))} cvVersions={listCvVersions(db).map(({ id, name }) => ({ id, name }))} />;
 }
 
-export default function LeadsPage() {
+export default function LeadsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="space-y-4">
       <h1 className="text-2xl font-semibold">Leads</h1>
@@ -66,7 +84,7 @@ export default function LeadsPage() {
         <CardHeader>
           <CardTitle>Search</CardTitle>
           <CardDescription>
-            A Claude agent searches the web for remote roles that match your base CV and search preferences. Leads it has found
+            A Claude agent searches the web for roles in your location targets that match your base CV and search preferences. Leads it has found
             before are updated, not added again.
           </CardDescription>
         </CardHeader>
@@ -81,7 +99,7 @@ export default function LeadsPage() {
         <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-xl px-4 py-3 text-left hover:bg-muted/50 focus-visible:outline-2">
           <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
           <span className="font-medium">Search preferences</span>
-          <span className="text-sm text-muted-foreground">Target roles, remote scope, salary, excluded companies, base CV</span>
+          <span className="text-sm text-muted-foreground">Target roles, location targets, excluded companies, base CV</span>
         </CollapsibleTrigger>
         <CollapsibleContent className="border-t px-4 py-4">
           <Suspense fallback={null}>
@@ -90,7 +108,7 @@ export default function LeadsPage() {
         </CollapsibleContent>
       </Collapsible>
       <Suspense fallback={null}>
-        <Leads />
+        <Leads searchParams={searchParams} />
       </Suspense>
     </main>
   );

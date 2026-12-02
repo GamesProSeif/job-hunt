@@ -11,7 +11,9 @@ const lead = {
   company: "Acme",
   role: "AI Engineer",
   postingUrl: "https://acme.example/jobs/42",
-  remoteScope: "EMEA",
+  location: "Dubai, UAE",
+  workMode: "hybrid",
+  targetIndex: 1,
   salary: "$90k-$120k",
   fitScore: 82,
   rationale: "TypeScript and LLM product work, EMEA hours.",
@@ -44,6 +46,26 @@ describe("validating the agent's leads", () => {
       { index: 2, label: "AI Engineer", reasons: ["company: Give the company.", "fitScore: Give a fit score from 0 to 100."] },
       { index: 3, label: "Lead 4", reasons: ["The lead is not an object."] },
     ]);
+  });
+
+  it("drops a lead with a work mode other than remote, hybrid or on-site", () => {
+    const { leads, dropped } = usable(parseLeads([{ ...lead, workMode: "office" }, { ...lead, workMode: undefined }, { ...lead, location: " " }]));
+
+    expect(leads).toEqual([]);
+    expect(dropped.map(({ reasons }) => reasons)).toEqual([
+      ["workMode: Give the work mode: remote, hybrid or on-site."],
+      ["workMode: Give the work mode: remote, hybrid or on-site."],
+      ["location: Give the location, as the posting states it."],
+    ]);
+  });
+
+  it("keeps a lead whose target index is missing or not a whole number, with none, for the run to drop", () => {
+    const withoutIndex: Partial<typeof lead> = { ...lead };
+    delete withoutIndex.targetIndex;
+
+    const { leads } = usable(parseLeads([withoutIndex, { ...lead, targetIndex: 1.5 }, { ...lead, targetIndex: "0" }, { ...lead, targetIndex: 0 }]));
+
+    expect(leads.map((kept) => kept.targetIndex)).toEqual([null, null, null, 0]);
   });
 
   it("reads the leads from an object holding them under `leads`", () => {
