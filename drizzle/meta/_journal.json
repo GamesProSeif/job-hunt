@@ -43,6 +43,13 @@
       "when": 1796207379560,
       "tag": "0005_cv_version_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796327601066,
+      "tag": "0006_setup_finished",
+      "breakpoints": true
     }
   ]
 }

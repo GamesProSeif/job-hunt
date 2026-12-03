@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   // The leads agent spawns the SDK's bundled Claude Code binary, found relative to the package: keep it unbundled.
   serverExternalPackages: ["@anthropic-ai/claude-agent-sdk"],
   partialPrefetching: true,
+  // The setup import takes a CV file of up to 10 MB (MAX_CV_FILE_BYTES), plus the form around it.
+  experimental: { serverActions: { bodySizeLimit: "11mb" } },
   turbopack: {
     rules: {
       "*.css": {

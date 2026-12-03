@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Suspense, cache } from "react";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { isSetupFinished } from "@/setup/setup-state";
 import { ArrowUpRightIcon, PlusIcon } from "lucide-react";
 import { getDb } from "@/db/client";
 import { todayIsoDate } from "@/applications/applications";
@@ -324,9 +326,19 @@ function PanelSkeleton({ title, rows, className }: { title: string; rows: number
   );
 }
 
+/** Until setup is finished, the Today screen is the setup wizard. Every other page stays reachable. */
+async function SetupGate(): Promise<null> {
+  await connection();
+  if (!isSetupFinished(getDb())) return redirect("/setup");
+  return null;
+}
+
 export default function TodayPage() {
   return (
     <main className="mx-auto grid max-w-[1100px] grid-cols-[repeat(12,minmax(0,1fr))] gap-4">
+      <Suspense fallback={null}>
+        <SetupGate />
+      </Suspense>
       <div className="col-span-12 mb-8 flex flex-wrap items-end justify-between gap-4 md:pt-6">
         <BlockBoundary what="today's count">
           <Greeting />

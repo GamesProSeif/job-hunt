@@ -9,6 +9,7 @@ import { buildAgentOptions } from "@/agent/agent-options";
 import { ASK_USER_SERVER, ASK_USER_TOOL, askUserServer } from "@/agent/ask-user";
 import { priorAnswersPrompt } from "@/runs/questions";
 import { agentEnv, maskToken, MissingTokenError, parsedOrText, sdkQuery, type QueryFn } from "@/agent/claude-query";
+import { getTokenStore, type TokenStore } from "@/agent/token-store";
 
 export { MissingTokenError, type QueryFn };
 
@@ -142,23 +143,26 @@ async function runQuery(
 
 /**
  * The leads agent on the Claude Agent SDK: Claude with web search and fetch, plus tools to report its progress, signed in with the long-lived
- * token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN` in `env`). Its errors never include the token.
+ * token from `claude setup-token` (from the token store). Its errors never include the token.
  */
 export function createClaudeLeadsAgent({
   executablePath,
   model,
   query,
   env = process.env,
+  tokenStore = getTokenStore(),
 }: {
   /** The user's Claude Code, from `checkClaudeCode`. */
   executablePath: string;
   /** The lead search task's model (`getTaskModel`). */
   model: string;
   query?: QueryFn;
+  /** Where the Claude token is read from. */
+  tokenStore?: TokenStore;
   env?: Record<string, string | undefined>;
 }): LeadsAgent {
   return async (input) => {
-    const token = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+    const token = tokenStore.get()?.trim();
     if (!token) throw new MissingTokenError();
     const options: Options = buildAgentOptions({
       executablePath,

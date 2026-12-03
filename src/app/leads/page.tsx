@@ -99,7 +99,7 @@ export default function LeadsPage({ searchParams }: { searchParams: SearchParams
         <CardHeader>
           <CardTitle>Search</CardTitle>
           <CardDescription>
-            A Claude agent searches the web for roles in your location targets that match your base CV and search preferences. Leads it has found
+            A Claude agent searches the web for roles in your location targets that match your default CV version and search preferences. Leads it has found
             before are updated, not added again.
           </CardDescription>
         </CardHeader>
@@ -114,7 +114,7 @@ export default function LeadsPage({ searchParams }: { searchParams: SearchParams
         <CollapsibleTrigger className="group flex w-full items-center gap-2 rounded-xl px-4 py-3 text-left hover:bg-muted/50 focus-visible:outline-2">
           <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
           <span className="font-medium">Search preferences</span>
-          <span className="text-sm text-muted-foreground">Target roles, location targets, excluded companies, base CV</span>
+          <span className="text-sm text-muted-foreground">Target roles, location targets, excluded companies, default CV version</span>
         </CollapsibleTrigger>
         <CollapsibleContent className="border-t px-4 py-4">
           <Suspense fallback={null}>

@@ -1,6 +1,7 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { buildAgentOptions } from "@/agent/agent-options";
 import { agentEnv, maskToken, MissingTokenError, parsedOrText, sdkQuery, type QueryFn } from "@/agent/claude-query";
+import { getTokenStore, type TokenStore } from "@/agent/token-store";
 import { createClaudeEventAdapter } from "@/runs/claude-adapter";
 import type { RunEventInput } from "@/runs/types";
 import { AI_ATS_OUTPUT_JSON_SCHEMA } from "./ai-ats-schema";
@@ -72,23 +73,26 @@ async function runQuery(query: QueryFn | undefined, prompt: string, options: Opt
 
 /**
  * The AI ATS agent on the Claude Agent SDK: Claude with no tools, signed in with the long-lived token from
- * `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN` in `env`), answering as structured output. Its errors never include the token.
+ * `claude setup-token` (from the token store), answering as structured output. Its errors never include the token.
  */
 export function createClaudeAiAtsAgent({
   executablePath,
   model,
   query,
   env = process.env,
+  tokenStore = getTokenStore(),
 }: {
   /** The user's Claude Code, from `checkClaudeCode`. */
   executablePath: string;
   /** The AI ATS check task's model (`getTaskModel`). */
   model: string;
   query?: QueryFn;
+  /** Where the Claude token is read from. */
+  tokenStore?: TokenStore;
   env?: Record<string, string | undefined>;
 }): AiAtsAgent {
   return async (input) => {
-    const token = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+    const token = tokenStore.get()?.trim();
     if (!token) throw new MissingTokenError();
     const options: Options = buildAgentOptions({
       executablePath,

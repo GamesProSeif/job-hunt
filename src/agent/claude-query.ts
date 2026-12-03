@@ -3,13 +3,10 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 /** The Agent SDK's `query`, as an agent calls it; injected in tests so they run without the network. */
 export type QueryFn = (params: { prompt: string; options?: Options }) => AsyncIterable<SDKMessage>;
 
-/** `CLAUDE_CODE_OAUTH_TOKEN` is not set, so the agent cannot sign in. */
+/** There is no Claude token saved, so the agent cannot sign in. */
 export class MissingTokenError extends Error {
   constructor() {
-    super(
-      "CLAUDE_CODE_OAUTH_TOKEN is not set. Run `claude setup-token`, put the token in .env.local as " +
-        "CLAUDE_CODE_OAUTH_TOKEN=..., and restart the app.",
-    );
+    super("There is no Claude token saved. Add one in setup, step 1: Claude (/setup/claude).");
     this.name = "MissingTokenError";
   }
 }

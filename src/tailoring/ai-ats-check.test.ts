@@ -178,7 +178,7 @@ describe("the CV text the agent reads", () => {
 
 describe("the run kind registry", () => {
   it("lists the AI ATS check beside lead search and tailoring", () => {
-    expect(runKinds.list().map((kind) => kind.id)).toEqual(["lead-search", "ai-ats-check", "tailor-cv", "cover-letter"]);
+    expect(runKinds.list().map((kind) => kind.id)).toEqual(["lead-search", "ai-ats-check", "tailor-cv", "cover-letter", "setup-extraction"]);
     expect(runKinds.require(AI_ATS_CHECK_KIND).usesClaudeCode).toBe(true);
   });
 });

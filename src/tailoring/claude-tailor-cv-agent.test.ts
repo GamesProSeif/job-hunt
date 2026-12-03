@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createMemoryTokenStore } from "@/agent/token-store";
 import { MissingTokenError, type QueryFn } from "@/agent/claude-query";
 import type { RunEventInput } from "@/runs/types";
 import { createClaudeTailorCvAgent, type TailorCvAgentInput, type TailorCvTools } from "./claude-tailor-cv-agent";
@@ -27,13 +28,13 @@ function fakeQuery(messages: unknown[]): QueryFn & { calls: Parameters<QueryFn>[
 }
 
 const success = { type: "result", subtype: "success", is_error: false, result: "Done" };
-const agentWith = (query: QueryFn, env: Record<string, string | undefined> = { CLAUDE_CODE_OAUTH_TOKEN: TOKEN }) => createClaudeTailorCvAgent({ ...claude, query, env });
+const agentWith = (query: QueryFn, tokenStore = createMemoryTokenStore(TOKEN), env: Record<string, string | undefined> = {}) => createClaudeTailorCvAgent({ ...claude, query, tokenStore, env });
 
 describe("the Claude tailoring agent", () => {
   it("runs with only the tailoring tools and ask_user, the task's model and the long-lived token", async () => {
     const query = fakeQuery([success]);
 
-    await agentWith(query, { CLAUDE_CODE_OAUTH_TOKEN: ` ${TOKEN}\n`, ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" })(input);
+    await agentWith(query, createMemoryTokenStore(` ${TOKEN}\n`), { ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" })(input);
 
     const { options } = query.calls[0];
     expect(options?.tools).toEqual([]);
@@ -86,7 +87,7 @@ describe("the Claude tailoring agent", () => {
   });
 
   it("fails without the token, and never puts the token in an error", async () => {
-    await expect(agentWith(fakeQuery([success]), {})(input)).rejects.toBeInstanceOf(MissingTokenError);
+    await expect(agentWith(fakeQuery([success]), createMemoryTokenStore())(input)).rejects.toBeInstanceOf(MissingTokenError);
 
     const leaking = fakeQuery([{ type: "result", subtype: "error_during_execution", errors: [`auth failed for ${TOKEN}`] }]);
     const error = await agentWith(leaking)(input).catch((e: Error) => e);

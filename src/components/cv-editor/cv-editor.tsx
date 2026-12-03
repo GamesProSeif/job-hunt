@@ -2,6 +2,7 @@
 
 import { useDeferredValue, useEffect, useMemo, useState, useTransition } from "react";
 import { saveCvAction, type SaveCvResult } from "@/app/cv/actions";
+import { completeStepAction } from "@/app/setup/actions";
 import { saveMasterProfileAction } from "@/app/profile/actions";
 import {
   checkDraft,
@@ -36,7 +37,10 @@ export type CvEditorTarget =
   | { kind: "version"; id: number; name: string; fontCss: string; pageLimit: PageLimit }
   | { kind: "master-profile" };
 
-type Props = { target: CvEditorTarget; cv: Cv | null };
+/** The master profile editor hosted in a setup step: its own heading and back link, and Next once the profile is saved. */
+export type HostedInSetup = { step: "review"; standalone: boolean; heading: string; backHref: string; backLabel: string };
+
+type Props = { target: CvEditorTarget; cv: Cv | null; hosted?: HostedInSetup };
 
 type StoredDraft = { draft: CvDraft; base: CvDraft };
 
@@ -79,7 +83,7 @@ type Restored = { savedChangedSince: boolean };
  * that warns past the page limit; the master profile is never rendered, so it has none. Unsaved changes are kept in this
  * browser and restored on the next visit, and leaving the page asks first.
  */
-export function CvEditor({ target, cv }: Props) {
+export function CvEditor({ target, cv, hosted }: Props) {
   const key = storageKey(target);
   const isProfile = target.kind === "master-profile";
   // Rendered on the client only (see ./index.tsx), so reading storage while initialising state is safe.
@@ -98,6 +102,8 @@ export function CvEditor({ target, cv }: Props) {
   const [result, setResult] = useState<SaveCvResult | null>(null);
   const [saving, startSaving] = useTransition();
   const [newKind, setNewKind] = useState<SectionKind>("projects");
+  const [advancing, startAdvancing] = useTransition();
+  const [nextError, setNextError] = useState<string | null>(null);
 
   const check = useMemo(() => checkDraft(draft), [draft]);
   const dirty = useMemo(() => !sameDraft(draft, saved), [draft, saved]);
@@ -144,6 +150,16 @@ export function CvEditor({ target, cv }: Props) {
     });
   }
 
+  function next() {
+    if (!hosted) return;
+    setNextError(null);
+    startAdvancing(async () => {
+      // Goes on by redirecting; it only returns to refuse.
+      const refused = await completeStepAction(hosted.step, hosted.standalone);
+      setNextError(refused.message);
+    });
+  }
+
   function discard() {
     setDraft(saved);
     setRestored(null);
@@ -157,15 +173,15 @@ export function CvEditor({ target, cv }: Props) {
   return (
     <EditorIssues.Provider value={issuesContext}>
       <EditorLayout
-        backHref={isProfile ? "/cv" : `/cv/${target.id}`}
-        backLabel={isProfile ? "CV versions" : target.name}
+        backHref={hosted ? hosted.backHref : isProfile ? "/cv" : `/cv/${target.id}`}
+        backLabel={hosted ? hosted.backLabel : isProfile ? "CV versions" : target.name}
         leaveWarning={LEAVE_WARNING}
         dirty={dirty}
-        heading={isProfile ? "Master profile" : "Edit CV"}
+        heading={hosted ? hosted.heading : isProfile ? "Master profile" : "Edit CV"}
         status={status}
         actions={
           <>
-            {isProfile && (
+            {isProfile && !hosted && (
               <CreateFromProfileButton
                 disabled={!profileSaved || dirty || saving}
                 title={!profileSaved ? "Save the profile first" : dirty ? "Save or discard your changes first" : undefined}
@@ -179,6 +195,16 @@ export function CvEditor({ target, cv }: Props) {
             <Button type="submit" form="cv-editor" disabled={saving || !dirty}>
               {saving ? "Saving…" : "Save"}
             </Button>
+            {hosted && (
+              <Button
+                type="button"
+                onClick={next}
+                disabled={!profileSaved || dirty || saving || advancing}
+                title={!profileSaved ? "Save the profile first" : dirty ? "Save or discard your changes first" : undefined}
+              >
+                {advancing ? "Going on…" : hosted.standalone ? "Done" : "Next"}
+              </Button>
+            )}
           </>
         }
         alerts={
@@ -202,6 +228,11 @@ export function CvEditor({ target, cv }: Props) {
                     Discard them
                   </button>
                 </AlertDescription>
+              </Alert>
+            )}
+            {nextError && (
+              <Alert variant="destructive">
+                <AlertDescription>{nextError}</AlertDescription>
               </Alert>
             )}
             <SaveResult result={result} draft={draft} liveIssues={check.issues} />

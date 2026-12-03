@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createClaudeAiAtsAgent, type AiAtsAgentInput } from "./claude-ai-ats-agent";
+import { createMemoryTokenStore } from "@/agent/token-store";
 import { MissingTokenError, type QueryFn } from "@/agent/claude-query";
 import type { RunEventInput } from "@/runs/types";
 
@@ -20,7 +21,7 @@ function fakeQuery(messages: unknown[]): QueryFn & { calls: Parameters<QueryFn>[
 }
 
 const success = (structured: unknown, result = "") => ({ type: "result", subtype: "success", is_error: false, result, structured_output: structured });
-const agentWith = (query: QueryFn, env: Record<string, string | undefined> = { CLAUDE_CODE_OAUTH_TOKEN: TOKEN }) => createClaudeAiAtsAgent({ ...claude, query, env });
+const agentWith = (query: QueryFn, tokenStore = createMemoryTokenStore(TOKEN), env: Record<string, string | undefined> = {}) => createClaudeAiAtsAgent({ ...claude, query, tokenStore, env });
 
 describe("the Claude AI ATS agent", () => {
   it("returns the agent's structured output", async () => {
@@ -37,7 +38,7 @@ describe("the Claude AI ATS agent", () => {
   it("has no tools, no ask_user, and answers as structured output with the long-lived token", async () => {
     const query = fakeQuery([success({})]);
 
-    await agentWith(query, { CLAUDE_CODE_OAUTH_TOKEN: ` ${TOKEN}\n`, ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" })(input);
+    await agentWith(query, createMemoryTokenStore(` ${TOKEN}\n`), { ANTHROPIC_API_KEY: "sk-ant-api", PATH: "/bin" })(input);
 
     const { options } = query.calls[0];
     expect(options?.tools).toEqual([]);
@@ -79,7 +80,7 @@ describe("the Claude AI ATS agent", () => {
   });
 
   it("fails without a token, and when the agent stops or ends without a result, never leaking the token", async () => {
-    await expect(agentWith(fakeQuery([success({})]), {})(input)).rejects.toBeInstanceOf(MissingTokenError);
+    await expect(agentWith(fakeQuery([success({})]), createMemoryTokenStore())(input)).rejects.toBeInstanceOf(MissingTokenError);
     await expect(agentWith(fakeQuery([{ type: "result", subtype: "error_max_turns", errors: [`ran out with ${TOKEN}`] }]))(input)).rejects.toThrow(
       "The AI ATS agent stopped (error_max_turns): ran out with [token]",
     );

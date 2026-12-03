@@ -3,6 +3,7 @@ import { z } from "zod";
 import { buildAgentOptions } from "@/agent/agent-options";
 import { ASK_USER_SERVER, ASK_USER_TOOL, askUserServer } from "@/agent/ask-user";
 import { agentEnv, maskToken, MissingTokenError, sdkQuery, type QueryFn } from "@/agent/claude-query";
+import { getTokenStore, type TokenStore } from "@/agent/token-store";
 import type { Cv } from "@/cv/schema";
 import type { PageLimit } from "@/cv/page-limit";
 import { createClaudeEventAdapter } from "@/runs/claude-adapter";
@@ -159,23 +160,26 @@ async function runQuery(query: QueryFn | undefined, prompt: string, options: Opt
 
 /**
  * The tailoring agent on the Claude Agent SDK: Claude with only the tailoring tools and `ask_user`, signed in with the
- * long-lived token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN` in `env`). Its errors never include the token.
+ * long-lived token from `claude setup-token` (from the token store). Its errors never include the token.
  */
 export function createClaudeTailorCvAgent({
   executablePath,
   model,
   query,
   env = process.env,
+  tokenStore = getTokenStore(),
 }: {
   /** The user's Claude Code, from `checkClaudeCode`. */
   executablePath: string;
   /** The tailoring task's model (`getTaskModel`). */
   model: string;
   query?: QueryFn;
+  /** Where the Claude token is read from. */
+  tokenStore?: TokenStore;
   env?: Record<string, string | undefined>;
 }): TailorCvAgent {
   return async (input) => {
-    const token = env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+    const token = tokenStore.get()?.trim();
     if (!token) throw new MissingTokenError();
     const options: Options = buildAgentOptions({
       executablePath,

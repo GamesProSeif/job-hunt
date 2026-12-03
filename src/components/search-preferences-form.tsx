@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { savePreferencesAction, type PreferencesFormState } from "@/app/leads/actions";
 import type { PreferencesFormValues } from "@/app/leads/preferences-form";
 import type { SearchPreferencesField } from "@/leads/preferences";
@@ -12,7 +12,14 @@ import { LocationTargetsEditor } from "@/components/location-targets-editor";
 import { SelectField } from "@/components/select-field";
 import { Textarea } from "@/components/ui/textarea";
 
-type Props = { initial: PreferencesFormValues; cvVersions: { id: number; name: string }[] };
+type Props = {
+  initial: PreferencesFormValues;
+  cvVersions: { id: number; name: string }[];
+  /** The save button's text; "Save preferences" by default. */
+  submitLabel?: string;
+  /** Called after each successful save (the setup step goes on from there). */
+  onSaved?: () => void;
+};
 
 /** Stable, so an editor with no errors does not take every render for a new save. */
 const NO_TARGET_ERRORS = {};
@@ -26,8 +33,13 @@ function FieldError({ name, error }: { name: SearchPreferencesField; error?: str
 }
 
 /** Edits what the leads agent searches for. */
-export function SearchPreferencesForm({ initial, cvVersions }: Props) {
+export function SearchPreferencesForm({ initial, cvVersions, submitLabel = "Save preferences", onSaved }: Props) {
   const [state, action, pending] = useActionState<PreferencesFormState, FormData>(savePreferencesAction, { status: "idle" });
+  // Each save makes a new state object, so this runs once per successful save.
+  useEffect(() => {
+    if (state.status === "saved") onSaved?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
   // React resets the form after each submit; after a failed save, reset it to what the user typed.
   const values = state.status === "error" ? state.submitted : initial;
   const errors = state.status === "error" ? state.fieldErrors : {};
@@ -60,7 +72,7 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
           <FieldError name="timezone" error={errors.timezone} />
         </div>
         <div className="grid content-start gap-1.5">
-          <Label htmlFor="preferences-baseCvVersionId">Base CV</Label>
+          <Label htmlFor="preferences-baseCvVersionId">Default CV version</Label>
           <SelectField
             {...fieldProps("baseCvVersionId")}
             // Remount when the shown value changes, since a form reset does not restore it.
@@ -95,7 +107,7 @@ export function SearchPreferencesForm({ initial, cvVersions }: Props) {
       )}
       <div className="flex items-center gap-3">
         <Button type="submit" variant="secondary" disabled={pending}>
-          {pending ? "Saving…" : "Save preferences"}
+          {pending ? "Saving…" : submitLabel}
         </Button>
         <p aria-live="polite" className="text-sm text-muted-foreground">
           {state.status === "saved" && !pending ? "Saved." : ""}

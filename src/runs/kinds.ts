@@ -7,6 +7,8 @@ import { startAiAtsCheck } from "@/tailoring/ai-ats-run";
 import { claudeAiAtsAgent } from "@/tailoring/claude-ai-ats-agent";
 import { claudeTailorCvAgent } from "@/tailoring/claude-tailor-cv-agent";
 import { createTailorCvKind } from "@/tailoring/tailor-cv";
+import { claudeSetupExtractionAgent } from "@/setup/claude-setup-extraction-agent";
+import { createSetupExtractionKind } from "@/setup/setup-extraction";
 import { createRunKindRegistry } from "./registry";
 
 /**
@@ -19,4 +21,5 @@ export const runKinds = createRunKindRegistry([
   // Looked up when a tailoring run saves a version: `ai-ats-run` imports the scheduler, which imports this registry.
   createTailorCvKind(claudeTailorCvAgent, (applicationId) => startAiAtsCheck(applicationId)),
   createCoverLetterKind(claudeCoverLetterAgent),
+  createSetupExtractionKind(claudeSetupExtractionAgent),
 ]);

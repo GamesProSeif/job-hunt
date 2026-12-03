@@ -96,6 +96,11 @@ function toIssue(issue: { path: PropertyKey[]; message: string }): SearchPrefere
   return { field, index, subfield: subfieldOf(issue.path.slice(1)), message: issue.message };
 }
 
+/** Whether `preferences` would save: at least one target role and one location target, and every field valid. */
+export function isSearchPreferencesComplete(preferences: SearchPreferences): boolean {
+  return preferencesSchema.safeParse(preferences).success;
+}
+
 /** The saved search preferences, or the defaults before any are saved. */
 export function getSearchPreferences(db: Db): SearchPreferences {
   const row = db.select().from(searchPreferences).where(eq(searchPreferences.id, PREFERENCES_ROW_ID)).get();
@@ -106,7 +111,7 @@ export function getSearchPreferences(db: Db): SearchPreferences {
 
 /**
  * Replace the search preferences. Throws `SearchPreferencesValidationError` for invalid fields,
- * `CvVersionNotFoundError` for an unknown base CV version.
+ * `CvVersionNotFoundError` for an unknown default CV version.
  */
 export function saveSearchPreferences(db: Db, input: SearchPreferences): SearchPreferences {
   const parsed = preferencesSchema.safeParse(input);
