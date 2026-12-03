@@ -13,6 +13,10 @@ export const RUN_LIMITS = { perKind: 1, overall: 2 } as const;
 
 export type RunLimits = { perKind: number; overall: number };
 
+/** Where the scheduler logs runs starting and ending: the console (and so the log file) in the app, nowhere by default. */
+export type RunLog = { info(...args: unknown[]): void; error(...args: unknown[]): void };
+const silent: RunLog = { info() {}, error() {} };
+
 export class RunNotFoundError extends Error {
   constructor(readonly runId: number) {
     super(`Run ${runId} not found.`);
@@ -78,6 +82,7 @@ export function createScheduler({
   clock = systemClock,
   limits = RUN_LIMITS,
   checkClaude = checkClaudeCode,
+  log = silent,
 }: {
   db: Db;
   kinds: RunKindRegistry;
@@ -85,6 +90,7 @@ export function createScheduler({
   limits?: RunLimits;
   /** Checks the user's Claude Code when a run of a kind with `usesClaudeCode` leaves the queue; injected in tests. */
   checkClaude?: () => Promise<ClaudeCodeCheck>;
+  log?: RunLog;
 }): Scheduler {
   const live = new Map<number, LiveRun>();
 
@@ -119,6 +125,9 @@ export function createScheduler({
     entry.budget.stop();
     updateRun(db, runId, { status, finishedAt: now(), error: changes.error ?? null, ...(changes.result !== undefined && { result: changes.result }) });
     record(runId, { type: "status", state: status, ...(changes.error && { message: changes.error }) });
+    const label = `Run ${runId} (${entry.kind.id}) ${status}`;
+    if (status === "failed") log.error(`${label}: ${changes.error ?? "no reason given"}`);
+    else log.info(label);
     return true;
   }
 
@@ -140,6 +149,7 @@ export function createScheduler({
     const kind = kinds.require(queued.kind);
     const run = updateRun(db, queued.id, { status: "running", startedAt: now() });
     record(run.id, { type: "status", state: "running" });
+    log.info(`Run ${run.id} (${kind.id}) started`);
 
     const controller = new AbortController();
     const budget = startRunBudget(clock, kind.timeoutMs, () => {

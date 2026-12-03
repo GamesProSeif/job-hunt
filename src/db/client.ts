@@ -8,6 +8,11 @@ import * as schema from "./schema";
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
+/** The SQLite connection under `db`, for what Drizzle does not cover (backups, attaching another database). */
+export function sqliteOf(db: Db): Database.Database {
+  return (db as unknown as { $client: Database.Database }).$client;
+}
+
 /** Where the app's database lives: $DATABASE_PATH, else data/job-hunt.db, or the app-data folder in the Electron app. */
 export function databasePath(): string {
   return appPaths().databaseFile;

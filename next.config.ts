@@ -15,8 +15,9 @@ const nextConfig: NextConfig = {
     "/**": ["./node_modules/@anthropic-ai/claude-agent-sdk-*/**", "./node_modules/playwright/**", "./node_modules/playwright-core/**"],
   },
   partialPrefetching: true,
-  // The setup import takes a CV file of up to 10 MB (MAX_CV_FILE_BYTES), plus the form around it.
-  experimental: { serverActions: { bodySizeLimit: "11mb" } },
+  // The largest upload is Import my data's archive (the whole database, compressed); the setup import's CV file is at
+  // most 10 MB (MAX_CV_FILE_BYTES).
+  experimental: { serverActions: { bodySizeLimit: "200mb" } },
   turbopack: {
     rules: {
       "*.css": {

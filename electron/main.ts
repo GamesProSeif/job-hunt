@@ -2,9 +2,9 @@ import { app, BrowserWindow, dialog, safeStorage, session, shell } from "electro
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { format } from "node:util";
 import { createEncryptedFileTokenStore, setTokenStore } from "../src/agent/token-store";
 import { LAUNCH_COOKIE } from "../src/platform/launch-gate";
+import { logInfo, startLogging } from "../src/platform/log";
 import { appPaths } from "../src/platform/paths";
 import { setPlatformServices } from "../src/platform/services";
 import { createElectronServices } from "./browser-services";
@@ -22,20 +22,15 @@ import { startNextServer, type RunningServer } from "./next-server";
 const serverDir = path.join(path.dirname(app.getAppPath()), "server");
 process.env.JOB_HUNT_APP_DIR = serverDir;
 process.env.JOB_HUNT_DATA_DIR = path.join(app.getPath("userData"), "data");
+process.env.JOB_HUNT_APP_VERSION = app.getVersion();
 // A development override left in the user's environment must not move the app's database out of app-data.
 delete process.env.DATABASE_PATH;
 const paths = appPaths();
 
-function startLogging(): void {
-  fs.mkdirSync(paths.logsDir, { recursive: true });
-  const log = fs.createWriteStream(path.join(paths.logsDir, "main.log"), { flags: "a" });
-  for (const level of ["log", "info", "warn", "error"] as const) {
-    const original = console[level].bind(console);
-    console[level] = (...args: unknown[]) => {
-      log.write(`${new Date().toISOString()} ${level.toUpperCase()} ${format(...args)}\n`);
-      original(...args);
-    };
-  }
+/** The log file (src/platform/log.ts), capped in size and shared with the server, which runs in this process: errors,
+ * warnings, start-up and agent runs. */
+function startAppLogging(): void {
+  startLogging(paths.logsDir);
   process.on("uncaughtException", (error) => console.error("Uncaught exception", error));
   process.on("unhandledRejection", (reason) => console.error("Unhandled rejection", reason));
 }
@@ -51,7 +46,14 @@ async function installServices(): Promise<void> {
   });
   await tokenStore.load();
   setTokenStore(tokenStore);
-  setPlatformServices(createElectronServices({ tmpDir: paths.tmpDir }));
+  setPlatformServices({
+    ...createElectronServices({ tmpDir: paths.tmpDir }),
+    openFolder: async (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      const error = await shell.openPath(dir);
+      if (error) throw new Error(error);
+    },
+  });
 }
 
 function isAppUrl(url: string, origin: string): boolean {
@@ -105,13 +107,13 @@ async function openWindow(server: RunningServer, secret: string): Promise<void> 
 }
 
 async function start(): Promise<void> {
-  startLogging();
-  console.log(`Job Hunt ${app.getVersion()} starting; data in ${paths.dataDir}`);
+  startAppLogging();
+  logInfo(`Job Hunt ${app.getVersion()} starting; data in ${paths.dataDir}`);
   await app.whenReady();
   await installServices();
   const secret = randomBytes(32).toString("hex");
   const server = await startNextServer({ dir: serverDir, secret });
-  console.log(`Server listening on ${server.origin}`);
+  logInfo(`Server listening on ${server.origin}`);
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", () => void server.close());
   await openWindow(server, secret);

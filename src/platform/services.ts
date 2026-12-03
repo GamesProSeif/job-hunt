@@ -1,5 +1,5 @@
 /**
- * What the app needs a browser for, behind interfaces with two implementations: Playwright's headless Chromium in
+ * What the app needs a browser (or the desktop) for, behind interfaces with two implementations: Playwright's headless Chromium in
  * development (`src/platform/playwright.ts`, the default) and Electron's own Chromium in the packaged app
  * (`electron/browser-services.ts`). The Electron shell installs its implementations with `setPlatformServices` before
  * the server takes requests. They live on `globalThis` because the shell and the Next server are bundled separately
@@ -26,8 +26,14 @@ export type PageReader = {
   readPage(source: PageSource, script: string): Promise<string>;
 };
 
-/** The Electron implementations, when the shell has installed them; each missing one falls back to Playwright. */
-export type PlatformServices = { printPdf?: PdfPrinter; pageReader?: PageReader };
+/** Opens a folder in the system's file manager (Settings' Open logs folder). */
+export type FolderOpener = (dir: string) => Promise<void>;
+
+/**
+ * The Electron implementations, when the shell has installed them; a missing printer or reader falls back to
+ * Playwright, and with no folder opener (in the browser, in development) the folder's path is shown instead.
+ */
+export type PlatformServices = { printPdf?: PdfPrinter; pageReader?: PageReader; openFolder?: FolderOpener };
 
 const globalForServices = globalThis as unknown as { jobHuntPlatformServices?: PlatformServices };
 

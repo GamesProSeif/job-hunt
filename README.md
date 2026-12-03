@@ -67,7 +67,7 @@ yarn electron:check   # compare Electron's PDFs and posting reading with the Pla
 ```
 
 - **Server**: Electron's main process (`electron/main.ts`) runs the Next.js standalone build in-process on `127.0.0.1` and a random port, and opens its window on it. A random secret is generated at each launch and given to the window as a cookie; the server refuses every request without it (403), so other programs and browsers on the machine cannot use the app.
-- **Data**: the database, logs (`logs/main.log`) and temporary files live in `%APPDATA%\Job Hunt\data`. Migrations run from the app's resources when the window first loads. `src/platform/paths.ts` resolves every path for development and the app alike.
+- **Data**: the database, the log (`logs/app.log`, capped at 1 MB plus one older file) and temporary files live in `%APPDATA%\Job Hunt\data`. Migrations run from the app's resources when the window first loads. `src/platform/paths.ts` resolves every path for development and the app alike.
 - **Browser**: PDFs are printed with `webContents.printToPDF` and postings read in a hidden window, both on Electron's own Chromium (`electron/browser-services.ts`). Development uses Playwright for the same interfaces (`src/platform/playwright.ts`); Playwright is a dev dependency and is not in the app. `yarn electron:check` renders the sample CVs and a cover letter both ways and fails on any difference in page count or text.
 - **Native module**: better-sqlite3 ships Node-API prebuilds, which load in Electron unchanged, so nothing is rebuilt; staging checks that it loads in Electron's Node.
 - **Not shipped**: Playwright, the Agent SDK's bundled Claude Code (users run their own, ADR-0002) and any `.env` file. Staging fails if one is left.
@@ -77,7 +77,7 @@ The installer is not code-signed, so Windows SmartScreen warns on first run.
 
 ## Data
 
-The SQLite database lives at `data/job-hunt.db` in development (override with `DATABASE_PATH`) and in the app-data folder in the Windows app. It holds personal data and is git-ignored, so back it up with `yarn -s cv backup --out <file>`: every table as JSON.
+The SQLite database lives at `data/job-hunt.db` in development (override with `DATABASE_PATH`) and in the app-data folder in the Windows app. It holds personal data and is git-ignored, so back it up with `yarn -s cv backup --out <file>`: every table as JSON. To move it to another machine, use **Export my data** and **Import my data** in Settings: a zip of a consistent copy of the database (`src/db/archive.ts`); an import replaces everything, after migrating an archive from an older version, and refuses one from a newer version. Settings also has **Copy diagnostics** (versions and recent errors from the log, redacted by `src/diagnostics/redact.ts`) and **Open logs folder**. Nothing is sent anywhere.
 
 - `yarn db:setup`: create the database, or bring its schema up to date
 - `yarn db:generate`: generate a migration after changing `src/db/schema.ts`

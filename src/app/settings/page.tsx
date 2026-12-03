@@ -10,6 +10,8 @@ import { PageLimitForm } from "@/components/page-limit-form";
 import Link from "next/link";
 import { SETUP_STEPS, STEP_TITLES, stepHref } from "@/setup/setup-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataSettings } from "@/components/data-settings";
+import { DiagnosticsSettings } from "@/components/diagnostics-settings";
 
 async function CvSettings() {
   await connection();
@@ -70,6 +72,37 @@ async function ModelSettings() {
   );
 }
 
+function YourData() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your data</CardTitle>
+        <CardDescription>Move everything to another computer, or keep a copy of it.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <DataSettings />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Diagnostics() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Diagnostics</CardTitle>
+        <CardDescription>
+          When something goes wrong, copy the app and Claude Code versions and the recent errors to send with your question. Names, contact details, links,
+          CV text and tokens are removed first. Nothing is ever sent anywhere by the app.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <DiagnosticsSettings />
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <main className="space-y-6">
@@ -81,6 +114,8 @@ export default function SettingsPage() {
       <Suspense fallback={<LoadingBlock />}>
         <ModelSettings />
       </Suspense>
+      <YourData />
+      <Diagnostics />
     </main>
   );
 }

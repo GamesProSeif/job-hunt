@@ -419,3 +419,26 @@ describe("the Claude Code check when a run leaves the queue", () => {
     expect(a.runs.has(run.id)).toBe(false);
   });
 });
+
+describe("the log", () => {
+  it("records each run starting and ending, failures as errors", async () => {
+    const a = controllableKind("a");
+    const lines: string[] = [];
+    const log = { info: (...args: unknown[]) => void lines.push(`INFO ${args.join(" ")}`), error: (...args: unknown[]) => void lines.push(`ERROR ${args.join(" ")}`) };
+    const scheduler = createScheduler({ db, kinds: createRunKindRegistry([a.kind]), clock, log });
+
+    const first = scheduler.start("a", null);
+    a.only().resolve();
+    await flush();
+    const second = scheduler.start("a", null);
+    a.only().reject(new Error("The model refused"));
+    await flush();
+
+    expect(lines).toEqual([
+      `INFO Run ${first.id} (a) started`,
+      `INFO Run ${first.id} (a) succeeded`,
+      `INFO Run ${second.id} (a) started`,
+      `ERROR Run ${second.id} (a) failed: The model refused`,
+    ]);
+  });
+});

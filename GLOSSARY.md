@@ -23,3 +23,5 @@
 - **Run event**: one thing an agent run did, stored in order with the run (text, reasoning, tool call or result, plan, step done, question, answer, status). Our own type, not the Claude SDK's messages.
 - **Lead**: a job posting found by a lead search run.
 - **Draft application**: an application made from a lead that has not been submitted yet.
+- **Data export**: one file (a zip) holding all of an install's data, made by Export my data in Settings to move it to another computer: a consistent copy of the database and a manifest with the app and schema versions. Not the Claude token, which is encrypted for one Windows user. Importing one replaces everything after the user confirms; it is never merged. One from a newer version of the app is refused. Not the JSON backup of `cv backup`.
+- **Diagnostics**: what Copy diagnostics puts on the clipboard for the user to send when asking for help: the app and Claude Code versions, the OS and the recent errors in the log, with personal data removed. The app never sends anything itself.

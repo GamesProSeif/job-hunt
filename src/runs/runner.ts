@@ -1,4 +1,5 @@
 import { getDb } from "@/db/client";
+import { logInfo } from "@/platform/log";
 import { runKinds } from "./kinds";
 import { requestRun, type RequestRunResult } from "./request";
 import { createScheduler, type Scheduler } from "./scheduler";
@@ -14,7 +15,7 @@ export function getScheduler(): Scheduler {
   if (!globalForRunner.jobHuntScheduler) {
     const db = getDb();
     sweepInterruptedRuns(db);
-    globalForRunner.jobHuntScheduler = createScheduler({ db, kinds: runKinds });
+    globalForRunner.jobHuntScheduler = createScheduler({ db, kinds: runKinds, log: { info: logInfo, error: console.error } });
   }
   return globalForRunner.jobHuntScheduler;
 }
