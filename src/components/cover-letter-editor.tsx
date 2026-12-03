@@ -1,16 +1,29 @@
 "use client";
 
 import { useDeferredValue, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Loader2Icon, SparklesIcon } from "lucide-react";
+import type { ClaudeCodeError } from "@/agent/claude-code-check";
 import { saveCoverLetterAction, type SaveCoverLetterResult } from "@/app/applications/actions";
+import { startCoverLetterAction } from "@/app/applications/cover-letter-actions";
+import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
+import { RefreshWhileActive } from "@/components/refresh-while-active";
+import { RunProgress, type RunProgressLabels } from "@/components/run-progress";
+import { announceRunsChanged } from "@/components/runs-changed";
 import { draftToCoverLetterInput, type CoverLetterDraft } from "@/cover-letters/draft";
 import { coverLetterCss, coverLetterMarkup } from "@/cover-letters/markup";
 import { parseCoverLetter } from "@/cover-letters/schema";
+import type { CoverLetterRunResult } from "@/cover-letters/write-cover-letter";
 import type { Cv } from "@/cv/schema";
+import { isActiveStatus, isFinalStatus, type RunEvent } from "@/runs/types";
+import type { RunSummary } from "@/runs/view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AddButton, EditorIssues, ListEditor, TextField } from "@/components/cv-editor/fields";
 import { EditorLayout, PreviewPane, useEditorIssues, useLeaveWarning } from "@/components/cv-editor/editor-layout";
+import { cn } from "@/lib/utils";
 
 type Props = {
   applicationId: number;
@@ -25,6 +38,20 @@ type Props = {
   /** ISO date the letter is dated: the day applied. */
   date: string;
   fontCss: string;
+  /** Why a cover letter run cannot start, or null. */
+  blocker: string | null;
+  /** The application's active cover letter run, or else its latest one. */
+  run: RunSummary | null;
+  /** The events of `run` when it has not succeeded. */
+  events: RunEvent[];
+  /** `run`'s result when it succeeded. */
+  result: CoverLetterRunResult | null;
+};
+
+const RUN_LABELS: RunProgressLabels = {
+  working: "Writing the cover letter…",
+  starting: "Starting the cover letter run…",
+  failed: "The cover letter run failed",
 };
 
 const LEAVE_WARNING = "You have unsaved changes to this cover letter. Leave this page anyway?";
@@ -33,11 +60,19 @@ const sameDraft = (a: CoverLetterDraft, b: CoverLetterDraft) => JSON.stringify(a
 
 /**
  * Writes or edits an application's cover letter field by field, beside a live preview in the CV's style. Saving
- * validates against the same schema as the CLI; leaving with unsaved changes asks first.
+ * validates against the same schema as the CLI; leaving with unsaved changes asks first. "Draft with Claude" starts a
+ * cover letter run, shows its progress and questions, and loads the letter it saves as the saved letter.
  */
-export function CoverLetterEditor({ applicationId, applicationLabel, initial, exists, sender, date, fontCss }: Props) {
+export function CoverLetterEditor({ applicationId, applicationLabel, initial, exists, sender, date, fontCss, blocker, run, events, result: runResult }: Props) {
+  const router = useRouter();
   const [saved, setSaved] = useState<CoverLetterDraft | null>(exists ? initial : null);
   const [draft, setDraft] = useState(initial);
+  // The run whose letter this editor holds (a run that succeeded before the page opened has nothing to load).
+  const [loadedRunId, setLoadedRunId] = useState(run?.status === "succeeded" ? run.id : null);
+  const [drafted, setDrafted] = useState<CoverLetterRunResult | null>(null);
+  const [starting, startStarting] = useTransition();
+  const [claudeCodeError, setClaudeCodeError] = useState<ClaudeCodeError | null>(null);
+  const [startMessage, setStartMessage] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [result, setResult] = useState<SaveCoverLetterResult | null>(null);
   const [saving, startSaving] = useTransition();
@@ -45,6 +80,18 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
   const check = useMemo(() => parseCoverLetter(draftToCoverLetterInput(draft)), [draft]);
   const issues = useMemo(() => (check.success ? [] : check.issues), [check]);
   const dirty = saved === null || !sameDraft(draft, saved);
+  const active = run !== null && (run.status === "queued" || isActiveStatus(run.status));
+  const retry = run !== null && isFinalStatus(run.status) && run.status !== "succeeded";
+
+  // A run succeeded since the page opened: its letter is saved, so it becomes the saved letter and what is edited.
+  if (run?.status === "succeeded" && runResult && run.id !== loadedRunId && exists) {
+    setLoadedRunId(run.id);
+    setSaved(initial);
+    setDraft(initial);
+    setShowAll(false);
+    setResult(null);
+    setDrafted(runResult);
+  }
 
   const deferredDraft = useDeferredValue(draft);
   const previewMarkup = useMemo(() => {
@@ -60,6 +107,23 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
   function edit(next: CoverLetterDraft) {
     setDraft(next);
     if (result?.status === "saved") setResult(null);
+    setDrafted(null);
+  }
+
+  function draftWithClaude() {
+    if (saved !== null && !window.confirm("This replaces the cover letter this application has. Continue?")) return;
+    // A letter not saved yet only has changes once it differs from the starter.
+    const hasChanges = saved === null ? !sameDraft(draft, initial) : dirty;
+    if (hasChanges && !window.confirm("You have unsaved changes to this cover letter. Discard them?")) return;
+    setClaudeCodeError(null);
+    setStartMessage(null);
+    startStarting(async () => {
+      const started = await startCoverLetterAction(applicationId);
+      if (started.status === "claude-code") setClaudeCodeError(started.error);
+      else if (started.status === "blocked") setStartMessage(started.reason === "not-found" ? "This application no longer exists." : blocker);
+      else announceRunsChanged();
+      if (started.status === "already-active") router.refresh();
+    });
   }
 
   function save() {
@@ -98,7 +162,7 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
                 Open PDF
               </a>
             )}
-            <Button type="submit" form="cover-letter-editor" disabled={saving || !dirty}>
+            <Button type="submit" form="cover-letter-editor" disabled={saving || !dirty || active}>
               {saving ? "Saving…" : "Save"}
             </Button>
           </>
@@ -130,67 +194,106 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
           />
         }
       >
-        <form
-          id="cover-letter-editor"
-          noValidate
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
+        <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Recipient</CardTitle>
+              <CardTitle>Draft with Claude</CardTitle>
+              <CardDescription>
+                Claude writes the letter from your master profile, this application&apos;s CV version and its job description. It asks what it
+                needs once, usually why you want to work at {draft.recipient.company || "this company"}, then checks the letter fits on one page and only
+                states facts and numbers from those and your answers. You edit the result as usual.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
-              <TextField
-                label="Name (optional)"
-                path="recipient.name"
-                placeholder="e.g. Jane Doe"
-                value={draft.recipient.name}
-                onChange={(name) => edit({ ...draft, recipient: { ...draft.recipient, name } })}
-              />
-              <TextField
-                label="Company"
-                path="recipient.company"
-                value={draft.recipient.company}
-                onChange={(company) => edit({ ...draft, recipient: { ...draft.recipient, company } })}
-              />
+            <CardContent className="space-y-4">
+              <RefreshWhileActive active={run?.status === "queued"} />
+              <div className="flex flex-wrap items-center gap-3">
+                {active ? (
+                  <Link href={`/runs#run-${run.id}`} className={cn(buttonVariants({ variant: "outline" }))}>
+                    <Loader2Icon data-icon="inline-start" className="animate-spin" />
+                    {run.status === "queued" ? "Queued: view run" : "Running: view run"}
+                  </Link>
+                ) : (
+                  <Button type="button" onClick={draftWithClaude} disabled={starting || blocker !== null}>
+                    {starting ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : <SparklesIcon data-icon="inline-start" />}
+                    {retry ? "Run again" : "Draft with Claude"}
+                  </Button>
+                )}
+                {blocker && !active && <p className="text-sm text-muted-foreground">{blocker}</p>}
+                {startMessage && <p className="text-sm text-destructive">{startMessage}</p>}
+              </div>
+              {claudeCodeError && <ClaudeCodeErrorAlert error={claudeCodeError} />}
+              {run && run.status !== "succeeded" && <RunProgress key={run.id} run={run} events={events} labels={RUN_LABELS} />}
+              {drafted && (
+                <p className="text-sm">
+                  Claude saved this letter{drafted.replacedExisting ? ", replacing the one this application had" : ""}. Edit it below and save as usual.
+                </p>
+              )}
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Letter</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <TextField label="Greeting" path="greeting" value={draft.greeting} onChange={(greeting) => edit({ ...draft, greeting })} />
-              <div className="space-y-2">
-                <ListEditor
-                  items={draft.paragraphs}
-                  onChange={(paragraphs) => edit({ ...draft, paragraphs })}
-                  itemLabel={(i) => `paragraph ${i + 1}`}
-                  className="space-y-3"
-                  renderItem={(paragraph, i, set, controls) => (
-                    <div className="flex items-start gap-2">
-                      <TextField label={`Paragraph ${i + 1}`} multiline path={`paragraphs.${i}`} value={paragraph} onChange={set} className="flex-1" />
-                      <div className="pt-6">{controls}</div>
-                    </div>
-                  )}
-                />
-                {showAll && draft.paragraphs.length === 0 && (
-                  <p className="text-sm text-destructive">Write at least one paragraph.</p>
-                )}
-                <AddButton onClick={() => edit({ ...draft, paragraphs: [...draft.paragraphs, ""] })}>Add paragraph</AddButton>
-              </div>
-              <TextField label="Sign-off" path="signOff" value={draft.signOff} onChange={(signOff) => edit({ ...draft, signOff })} />
-              <p className="text-sm text-muted-foreground">
-                The header and the name under the sign-off come from the application&apos;s CV; the letter is dated the day applied.
-              </p>
-            </CardContent>
-          </Card>
-        </form>
+          <form
+            id="cover-letter-editor"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <fieldset disabled={active} className="min-w-0 space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Recipient</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-4 sm:grid-cols-2">
+                  <TextField
+                    label="Name (optional)"
+                    path="recipient.name"
+                    placeholder="e.g. Jane Doe"
+                    value={draft.recipient.name}
+                    onChange={(name) => edit({ ...draft, recipient: { ...draft.recipient, name } })}
+                  />
+                  <TextField
+                    label="Company"
+                    path="recipient.company"
+                    value={draft.recipient.company}
+                    onChange={(company) => edit({ ...draft, recipient: { ...draft.recipient, company } })}
+                  />
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Letter</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <TextField label="Greeting" path="greeting" value={draft.greeting} onChange={(greeting) => edit({ ...draft, greeting })} />
+                  <div className="space-y-2">
+                    <ListEditor
+                      items={draft.paragraphs}
+                      onChange={(paragraphs) => edit({ ...draft, paragraphs })}
+                      itemLabel={(i) => `paragraph ${i + 1}`}
+                      className="space-y-3"
+                      renderItem={(paragraph, i, set, controls) => (
+                        <div className="flex items-start gap-2">
+                          <TextField label={`Paragraph ${i + 1}`} multiline path={`paragraphs.${i}`} value={paragraph} onChange={set} className="flex-1" />
+                          <div className="pt-6">{controls}</div>
+                        </div>
+                      )}
+                    />
+                    {showAll && draft.paragraphs.length === 0 && (
+                      <p className="text-sm text-destructive">Write at least one paragraph.</p>
+                    )}
+                    <AddButton onClick={() => edit({ ...draft, paragraphs: [...draft.paragraphs, ""] })}>Add paragraph</AddButton>
+                  </div>
+                  <TextField label="Sign-off" path="signOff" value={draft.signOff} onChange={(signOff) => edit({ ...draft, signOff })} />
+                  <p className="text-sm text-muted-foreground">
+                    The header and the name under the sign-off come from the application&apos;s CV; the letter is dated the day applied.
+                  </p>
+                </CardContent>
+              </Card>
+            </fieldset>
+          </form>
+        </div>
       </EditorLayout>
     </EditorIssues.Provider>
   );

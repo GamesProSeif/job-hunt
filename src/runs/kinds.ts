@@ -1,3 +1,5 @@
+import { claudeCoverLetterAgent } from "@/cover-letters/claude-cover-letter-agent";
+import { createCoverLetterKind } from "@/cover-letters/write-cover-letter";
 import { claudeLeadsAgent } from "@/leads/claude-agent";
 import { createLeadSearchKind } from "@/leads/lead-search";
 import { createAiAtsCheckKind } from "@/tailoring/ai-ats-check";
@@ -16,4 +18,5 @@ export const runKinds = createRunKindRegistry([
   createAiAtsCheckKind(claudeAiAtsAgent),
   // Looked up when a tailoring run saves a version: `ai-ats-run` imports the scheduler, which imports this registry.
   createTailorCvKind(claudeTailorCvAgent, (applicationId) => startAiAtsCheck(applicationId)),
+  createCoverLetterKind(claudeCoverLetterAgent),
 ]);

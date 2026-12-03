@@ -5,6 +5,14 @@ import { connection } from "next/server";
 import { getDb } from "@/db/client";
 import { findApplication } from "@/applications/applications";
 import { coverLetterSender, getCoverLetter, NoCvForCoverLetterError } from "@/cover-letters/cover-letters";
+import { COVER_LETTER_BLOCKER_MESSAGES, coverLetterBlocker } from "@/cover-letters/cover-letter-context";
+import { getActiveCoverLetterRun, listCoverLetterRuns } from "@/cover-letters/cover-letter-run";
+import type { CoverLetterRunResult } from "@/cover-letters/write-cover-letter";
+import { getMasterProfile } from "@/cv/master-profile";
+import { listRunEvents } from "@/runs/events";
+import { queuePositions } from "@/runs/queue";
+import { listRuns } from "@/runs/store";
+import { toRunSummary } from "@/runs/view";
 import { coverLetterToDraft, starterCoverLetter } from "@/cover-letters/draft";
 import { carlitoFontCss } from "@/cv/render-html";
 import { CoverLetterEditor } from "@/components/cover-letter-editor";
@@ -30,6 +38,10 @@ async function Editor({ params }: Pick<PageProps<"/applications/[id]/cover-lette
     );
   }
 
+  const blocker = coverLetterBlocker(application, { hasMasterProfile: getMasterProfile(db) !== undefined });
+  // The active run, or else the latest one: the editor shows its progress, and loads the letter a succeeded one saved.
+  const run = getActiveCoverLetterRun(db, application.id) ?? listCoverLetterRuns(db, application.id)[0];
+
   return (
     <main>
       <CoverLetterEditor
@@ -40,6 +52,10 @@ async function Editor({ params }: Pick<PageProps<"/applications/[id]/cover-lette
         sender={sender}
         date={application.appliedOn}
         fontCss={carlitoFontCss()}
+        blocker={blocker && COVER_LETTER_BLOCKER_MESSAGES[blocker]}
+        run={run ? toRunSummary(run, queuePositions(listRuns(db))) : null}
+        events={run && run.status !== "succeeded" ? listRunEvents(db, run.id) : []}
+        result={run?.status === "succeeded" ? (run.result as CoverLetterRunResult | null) : null}
       />
     </main>
   );
