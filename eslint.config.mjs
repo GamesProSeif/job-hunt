@@ -11,6 +11,8 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    // The staged Electron app and its installer (yarn dist).
+    "dist/**",
     "next-env.d.ts",
   ]),
 ]);

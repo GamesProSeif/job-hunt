@@ -5,7 +5,7 @@ A local-first app for tailored CVs and tracked job applications.
 ## Run it
 
 ```sh
-yarn install     # also downloads Playwright's Chromium for PDF export
+yarn install     # also downloads Playwright's Chromium, the development browser for PDFs and postings
 yarn dev         # creates/migrates the database (empty on first run), starts http://localhost:3000
 ```
 
@@ -29,7 +29,7 @@ Applications move through a **pipeline**: applied → screening → interview �
 
 Every lead the agent returns is validated against the lead schema (`src/leads/schema.ts`). Invalid ones, ones from excluded companies and ones that match none of the location targets are dropped and listed under the run with the reasons. Leads are grouped by the search that first found them, newest search first, and best fit first within each; each group collapses on its own, and the newest starts open. A lead found again in a later run (same posting URL ignoring tracking parameters, or same company and role) updates the existing one instead of being added twice: it stays in its first search's group, marked as found again.
 
-Each lead has two actions. **Draft application** turns it into a **draft application**: company, position, posting URL and channel (the lead's source) come from the lead, the CV version is the default CV version, and the job description is read from the posting in headless Chromium (from its schema.org `JobPosting` data when it has some, else from the page's main text). When the posting cannot be read, the application page asks you to paste the job description in. The draft is then ready for the tailoring workflow. **Dismiss** (×) hides a lead for good: a later search that finds it again leaves it hidden, and the agent is told not to return it. A lead for a company you have already applied to is flagged **Applied before** (or **Drafted before** when the only ones are unsent drafts), with links to those applications.
+Each lead has two actions. **Draft application** turns it into a **draft application**: company, position, posting URL and channel (the lead's source) come from the lead, the CV version is the default CV version, and the job description is read from the posting in a hidden browser (from its schema.org `JobPosting` data when it has some, else from the page's main text). When the posting cannot be read, the application page asks you to paste the job description in. The draft is then ready for the tailoring workflow. **Dismiss** (×) hides a lead for good: a later search that finds it again leaves it hidden, and the agent is told not to return it. A lead for a company you have already applied to is flagged **Applied before** (or **Drafted before** when the only ones are unsent drafts), with links to those applications.
 
 Each lead row shows the role, company and why it fits, then one line of details (`location · work mode · salary · source`) and `Matched: <target>`, with the actions beside them. A switch above the leads hides leads with no salary; it is kept in the URL (`?salary=listed`) and does not affect the home page's list.
 
@@ -49,16 +49,35 @@ Each target can have a minimum salary: a whole amount and an ISO 4217 currency, 
 
 A new install opens on a six-step setup wizard (`/setup`); every other page stays reachable. Each step saves when you press Next, and `/setup` opens on the first step not yet done, so closing the app partway through resumes where you stopped. **Finish** on the last step ends setup, and `/` shows the dashboard from then on. An install that already had a master profile when setup was added counts as finished. Settings has a Setup card that opens any step on its own again (`/setup/<step>`), returning to Settings when done.
 
-1. **Claude.** Checks your Claude Code (install or update instructions, with Check again), then takes the token from `claude setup-token`: a long-lived token for your Claude subscription, not an API key. The app tests it with a one-shot Haiku call (not stored as an agent run; its errors never contain the token). A saved token shows masked, with Replace and Remove. The token is only read on the server: it is never sent to the browser or stored in the database, and it is masked in any error a run records. In development it lives in `.env.local` (git-ignored) and takes effect at once, with no restart; a token set in `.env` comes back at the next start after Remove. Agents get the token from the token store (`src/agent/token-store.ts`), and an `ANTHROPIC_API_KEY` in your environment is not passed to them. Without a token, a run fails at once with a message pointing to this step.
+1. **Claude.** Checks your Claude Code (install or update instructions, with Check again), then takes the token from `claude setup-token`: a long-lived token for your Claude subscription, not an API key. The app tests it with a one-shot Haiku call (not stored as an agent run; its errors never contain the token). A saved token shows masked, with Replace and Remove. The token is only read on the server: it is never sent to the browser or stored in the database, and it is masked in any error a run records. In development it lives in `.env.local` (git-ignored) and takes effect at once, with no restart; a token set in `.env` comes back at the next start after Remove. In the Windows app it is encrypted for your Windows user with Electron's `safeStorage`, in the app-data folder. Agents get the token from the token store (`src/agent/token-store.ts`), and an `ANTHROPIC_API_KEY` in your environment is not passed to them. Without a token, a run fails at once with a message pointing to this step.
 2. **Import** (can be skipped). Upload a PDF or DOCX (up to 10 MB), paste text (from LinkedIn or anywhere), or both. The text is read in code, never by the agent, and only the text is kept; a scanned PDF has none, and the step says to paste it instead. Submitting starts a **setup extraction run**.
 3. **Gap interview.** That run while it waits for your answers: it asks every gap question (missing dates, numbers, tools, projects, conflicts with your master profile) in one `ask_user` call, then saves your master profile, merging into the existing one: it adds and updates, never removes. It saves only at the end, so a failed, cancelled or interrupted run leaves the master profile unchanged, and the step offers Restart or Continue without it.
 4. **Review.** The master profile editor. Next needs a saved master profile.
 5. **Job targets.** The search preferences form.
 6. **CV settings.** The page limit, and the **default CV version**, copied from the master profile the first time you visit (never again), with its rendered page count against the limit.
 
+## Windows app
+
+The app ships to Windows as an Electron app (ADR-0001), built from the same code:
+
+```sh
+yarn dist             # next build, stage the app in dist/stage, and build dist/installer/Job-Hunt-Setup-<version>.exe
+yarn build:electron   # the same without the installer; then `yarn electron` runs the staged app
+yarn electron:check   # compare Electron's PDFs and posting reading with the Playwright ones (add posting URLs to fetch them too)
+```
+
+- **Server**: Electron's main process (`electron/main.ts`) runs the Next.js standalone build in-process on `127.0.0.1` and a random port, and opens its window on it. A random secret is generated at each launch and given to the window as a cookie; the server refuses every request without it (403), so other programs and browsers on the machine cannot use the app.
+- **Data**: the database, logs (`logs/main.log`) and temporary files live in `%APPDATA%\Job Hunt\data`. Migrations run from the app's resources when the window first loads. `src/platform/paths.ts` resolves every path for development and the app alike.
+- **Browser**: PDFs are printed with `webContents.printToPDF` and postings read in a hidden window, both on Electron's own Chromium (`electron/browser-services.ts`). Development uses Playwright for the same interfaces (`src/platform/playwright.ts`); Playwright is a dev dependency and is not in the app. `yarn electron:check` renders the sample CVs and a cover letter both ways and fails on any difference in page count or text.
+- **Native module**: better-sqlite3 ships Node-API prebuilds, which load in Electron unchanged, so nothing is rebuilt; staging checks that it loads in Electron's Node.
+- **Not shipped**: Playwright, the Agent SDK's bundled Claude Code (users run their own, ADR-0002) and any `.env` file. Staging fails if one is left.
+- On Windows, `yarn install` fails building better-sqlite3 from source unless Visual Studio has the C++ toolset (yarn 1 runs `node-gyp` whenever a package has a `binding.gyp`, even with a prebuild). Without it, run `yarn install --ignore-scripts`, then `npx playwright install chromium` and `node node_modules/electron/install.js`.
+
+The installer is not code-signed, so Windows SmartScreen warns on first run.
+
 ## Data
 
-The SQLite database lives at `data/job-hunt.db` (override with `DATABASE_PATH`). It holds personal data and is git-ignored, so back it up with `yarn -s cv backup --out <file>`: every table as JSON.
+The SQLite database lives at `data/job-hunt.db` in development (override with `DATABASE_PATH`) and in the app-data folder in the Windows app. It holds personal data and is git-ignored, so back it up with `yarn -s cv backup --out <file>`: every table as JSON.
 
 - `yarn db:setup`: create the database, or bring its schema up to date
 - `yarn db:generate`: generate a migration after changing `src/db/schema.ts`
@@ -132,7 +151,11 @@ On an application's page, the ATS section shows the structure checks of its CV v
 - `src/cv/schema.ts`: the structured CV schema (zod) and `parseCv`, which reports errors by field path
 - `src/cv/harvard.ts`: Harvard-style markup and print CSS
 - `src/cv/render-html.ts`: a standalone HTML document with Carlito (Calibri-metric) inlined; used by both the preview and the PDF
-- `src/cv/render-pdf.ts`: HTML → PDF with headless Chromium, plus the page count
+- `src/cv/render-pdf.ts`: HTML → PDF, plus the page count (`pdf-renderer.ts`), with Electron's printer in the app and Playwright's in development
+- `src/platform/services.ts`: the browser interfaces (PDF printer, page reader) the Electron shell implements; `playwright.ts` is their development implementation
+- `src/platform/paths.ts`: where the database, logs, migrations and fonts are, in development and in the app
+- `src/platform/launch-gate.ts`: the launch secret check in front of the app's server
+- `electron/`: the Windows app's main process (`main.ts`), its server start-up (`next-server.ts`) and browser services; `scripts/stage-electron.mts` stages it for `electron-builder.yml`
 - `src/cv/master-profile.ts`: the master profile (one row, edited in place) and making a CV version from it
 - `src/cv/versions.ts`: storing and reading CV versions; `src/cv/test-fixtures.ts` holds a made-up CV for tests
 - `src/ats/structure.ts`: the ATS structural check of a PDF's extracted text against the CV it came from
@@ -150,7 +173,7 @@ On an application's page, the ATS section shows the structure checks of its CV v
 - `src/leads/runs.ts`: a leads run: starting it, running an agent (any `LeadsAgent`), recording its status, and storing leads de-duplicated across runs (`src/leads/dedupe.ts` has the keys)
 - `src/leads/claude-agent.ts`: the `LeadsAgent` on the Claude Agent SDK: prompt, output schema, progress tools, sign-in with the token
 - `src/leads/triage.ts`: dismissing a lead, and converting one into a draft application
-- `src/leads/job-description.ts`: reading a job description from a posting page with Playwright
+- `src/leads/job-description.ts`: reading a job description from a posting page with the page reader
 - `src/leads/progress.ts`: a run's progress (plan, steps done, activity) and the estimate of how much is left
 - `src/leads/run-events.ts`: the server-sent event stream of a run's progress
 - `src/cli/cv-args.ts`: the CV CLI's argument parsing (argv → command or usage error)

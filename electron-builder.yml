@@ -1,0 +1,36 @@
+# The Windows installer, built by `yarn dist` from what scripts/stage-electron.mts staged in dist/stage.
+appId: com.jobhunt.app
+productName: Job Hunt
+directories:
+  app: dist/stage/app
+  output: dist/installer
+# better-sqlite3 ships a Node-API prebuild, which loads in Electron as is (the staging script checks it in Electron's
+# Node); there is nothing to rebuild, and the app folder has no node_modules.
+npmRebuild: false
+# Package the Electron that `yarn install` downloaded instead of fetching it again.
+electronDist: node_modules/electron/dist
+asar: true
+# The app folder is only the bundled main process; with no dependencies of its own, electron-builder would otherwise
+# collect the repo's node_modules. The server's are in extraResources.
+files:
+  - main.js
+  - package.json
+  - "!node_modules{,/**/*}"
+# The standalone Next server stays outside the asar archive: Next reads its build from disk, and the database driver
+# is a native module.
+extraResources:
+  # From dist/stage rather than dist/stage/server: electron-builder drops a node_modules folder at the root of a file
+  # set, taking it for the app's own.
+  - from: dist/stage
+    to: .
+    filter:
+      - "server/**/*"
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: "Job-Hunt-Setup-${version}.${ext}"

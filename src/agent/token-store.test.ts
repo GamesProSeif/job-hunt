@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEnvFileTokenStore, createMemoryTokenStore, displayToken } from "./token-store";
+import { createEncryptedFileTokenStore, createEnvFileTokenStore, createMemoryTokenStore, displayToken, type TokenCipher } from "./token-store";
 
 let dir: string;
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -79,6 +79,105 @@ describe("the dev token store", () => {
 
     expect(() => store.set("a\nB=1")).toThrow();
     expect(() => store.set("   ")).toThrow();
+  });
+});
+
+/** Stands in for Electron's safeStorage: reversible, and never the token in plain text. */
+const fakeCipher: TokenCipher = {
+  encrypt: async (text) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return Buffer.from(`sealed:${Buffer.from(text).toString("base64")}`);
+  },
+  decrypt: async (data) => {
+    const text = data.toString();
+    if (!text.startsWith("sealed:")) throw new Error("Cannot decrypt");
+    return Buffer.from(text.slice("sealed:".length), "base64").toString();
+  },
+};
+
+describe("the encrypted token store", () => {
+  const tokenFile = () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "job-hunt-token-"));
+    return path.join(dir, "nested", "claude-token.bin");
+  };
+  const loaded = async (file: string) => {
+    const store = createEncryptedFileTokenStore({ file, cipher: fakeCipher });
+    await store.load();
+    return store;
+  };
+
+  it("has no token before one is saved", async () => {
+    expect((await loaded(tokenFile())).get()).toBeUndefined();
+  });
+
+  it("refuses to answer before it has loaded, rather than say there is no token", () => {
+    expect(() => createEncryptedFileTokenStore({ file: tokenFile(), cipher: fakeCipher }).get()).toThrow(/load/);
+  });
+
+  it("keeps a saved token encrypted on disk, for the next launch", async () => {
+    const file = tokenFile();
+    const store = await loaded(file);
+    store.set("  sk-ant-oat01-secret \n");
+    await store.saved();
+
+    expect(fs.readFileSync(file, "utf8")).not.toContain("sk-ant-oat01-secret");
+    expect((await loaded(file)).get()).toBe("sk-ant-oat01-secret");
+  });
+
+  it("returns a saved or replaced token at once, before it is written", async () => {
+    const store = await loaded(tokenFile());
+    store.set("first");
+    expect(store.get()).toBe("first");
+    store.set("second");
+    expect(store.get()).toBe("second");
+  });
+
+  it("writes changes in the order they were made", async () => {
+    const file = tokenFile();
+    const store = await loaded(file);
+    store.set("first");
+    store.set("second");
+    await store.saved();
+    expect((await loaded(file)).get()).toBe("second");
+
+    store.set("third");
+    store.clear();
+    await store.saved();
+    expect((await loaded(file)).get()).toBeUndefined();
+  });
+
+  it("forgets the token, on disk too", async () => {
+    const file = tokenFile();
+    const store = await loaded(file);
+    store.set("tok");
+    await store.saved();
+
+    store.clear();
+    await store.saved();
+
+    expect(store.get()).toBeUndefined();
+    expect((await loaded(file)).get()).toBeUndefined();
+  });
+
+  it("clears with no token saved, harmlessly", async () => {
+    const store = await loaded(tokenFile());
+    store.clear();
+    await expect(store.saved()).resolves.toBeUndefined();
+    expect(store.get()).toBeUndefined();
+  });
+
+  it("treats a token it cannot decrypt (another Windows user, a reset keychain) as none", async () => {
+    const file = tokenFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "garbage");
+
+    expect((await loaded(file)).get()).toBeUndefined();
+  });
+
+  it("rejects a blank token or one with a line break", async () => {
+    const store = await loaded(tokenFile());
+    expect(() => store.set("  ")).toThrow();
+    expect(() => store.set("a\nb")).toThrow();
   });
 });
 

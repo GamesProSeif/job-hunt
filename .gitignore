@@ -19,6 +19,8 @@
 
 # production
 /build
+# the staged Electron app and its installer (yarn dist)
+/dist
 
 # misc
 .DS_Store

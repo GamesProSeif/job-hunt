@@ -1,11 +1,8 @@
-import type { Page } from "playwright";
-import { sharedBrowser } from "@/cv/render-pdf";
+import { playwrightPageReader } from "@/platform/playwright";
+import { platformServices, type PageReader, type PageSource } from "@/platform/services";
 
 /** Shorter than this, the text is a loading screen or an error page, not a job description. */
 const MIN_LENGTH = 100;
-const TIMEOUT_MS = 20_000;
-/** How long to let a script-rendered posting settle after it loads. */
-const SETTLE_MS = 5_000;
 
 /**
  * Evaluated in the page: the job description as rendered text, from the posting's schema.org JobPosting data when it
@@ -59,37 +56,24 @@ function tidy(text: string): string | null {
   return tidied.length >= MIN_LENGTH ? tidied : null;
 }
 
-async function withPage<T>(read: (page: Page) => Promise<T>): Promise<T> {
-  const context = await (await sharedBrowser()).newContext({ javaScriptEnabled: true });
-  try {
-    const page = await context.newPage();
-    page.setDefaultTimeout(TIMEOUT_MS);
-    return await read(page);
-  } finally {
-    await context.close();
-  }
+/** The browser that reads pages: Electron's in the app, Playwright's in development. */
+function pageReader(): PageReader {
+  return platformServices().pageReader ?? playwrightPageReader;
 }
 
-/** The job description in a posting page's HTML; null when it has none to speak of. Scripts in it do not run. */
-export async function readJobDescriptionFromHtml(html: string): Promise<string | null> {
-  return withPage(async (page) => {
-    await page.route("**/*", (route) => route.abort());
-    await page.setContent(html, { waitUntil: "domcontentloaded" });
-    return tidy(await page.evaluate<string>(READ_IN_PAGE));
-  });
+async function readJobDescription(source: PageSource): Promise<string | null> {
+  return tidy(await pageReader().readPage(source, READ_IN_PAGE));
+}
+
+/** The job description in a posting page's HTML; null when it has none to speak of. Nothing is fetched for it. */
+export function readJobDescriptionFromHtml(html: string): Promise<string | null> {
+  return readJobDescription({ html });
 }
 
 /**
- * Open a job posting in headless Chromium (so script-rendered postings work) and read its job description; null when
+ * Open a job posting in a real browser (so script-rendered postings work) and read its job description; null when
  * the page has none to speak of. Throws when the page cannot be loaded.
  */
-export async function fetchJobDescription(postingUrl: string): Promise<string | null> {
-  return withPage(async (page) => {
-    const response = await page.goto(postingUrl, { waitUntil: "domcontentloaded" });
-    if (response && !response.ok()) throw new Error(`The posting answered ${response.status()} ${response.statusText()}`);
-    await page.waitForLoadState("networkidle", { timeout: SETTLE_MS }).catch(() => {
-      // Still busy (analytics, chat widgets): read what has rendered.
-    });
-    return tidy(await page.evaluate<string>(READ_IN_PAGE));
-  });
+export function fetchJobDescription(postingUrl: string): Promise<string | null> {
+  return readJobDescription({ url: postingUrl });
 }

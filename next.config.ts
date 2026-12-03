@@ -4,8 +4,16 @@ const nextConfig: NextConfig = {
   // Hostnames besides localhost the dev server may be opened by, comma-separated in ALLOWED_DEV_ORIGINS (e.g. this machine's name).
   allowedDevOrigins: process.env.ALLOWED_DEV_ORIGINS?.split(",").map((origin) => origin.trim()).filter(Boolean) ?? [],
   cacheComponents: true,
-  // The leads agent spawns the SDK's bundled Claude Code binary, found relative to the package: keep it unbundled.
-  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk"],
+  // The Electron app (electron/) runs the standalone server in its main process; see ADR-0001.
+  output: "standalone",
+  // The Agent SDK is loaded from node_modules at run time. Playwright is the dev browser (src/platform/playwright.ts),
+  // imported only when the Electron shell has not installed its own: never bundled.
+  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk", "playwright", "playwright-core"],
+  outputFileTracingExcludes: {
+    // Users run their own Claude Code (ADR-0002), and the packaged app prints with Electron's Chromium: leave out the
+    // SDK's ~380 MB bundled binary and Playwright.
+    "/**": ["./node_modules/@anthropic-ai/claude-agent-sdk-*/**", "./node_modules/playwright/**", "./node_modules/playwright-core/**"],
+  },
   partialPrefetching: true,
   // The setup import takes a CV file of up to 10 MB (MAX_CV_FILE_BYTES), plus the form around it.
   experimental: { serverActions: { bodySizeLimit: "11mb" } },

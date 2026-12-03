@@ -3,8 +3,8 @@ import path from "node:path";
 
 /**
  * Where the user's Claude token (from `claude setup-token`) is kept. Every agent and the test call read it here, never
- * from `process.env`. The dev version writes `.env.local`; the Electron app gets one on `safeStorage` (#11), which only
- * has to implement these three methods.
+ * from `process.env`. The dev version writes `.env.local`; the Electron app sets one on `safeStorage`
+ * (`createEncryptedFileTokenStore`). Each only has to implement these three methods.
  */
 export type TokenStore = {
   /** The token, or undefined when there is none. */
@@ -62,6 +62,66 @@ export function createEnvFileTokenStore({ file, env = process.env }: { file: str
         fs.writeFileSync(file, rest.trim() === "" ? "" : rest, { mode: 0o600 });
       }
       delete env[VARIABLE];
+    },
+  };
+}
+
+/** Encrypts the token at rest: Electron's `safeStorage` in the app (bound to the Windows user), a fake in tests. */
+export type TokenCipher = {
+  encrypt(text: string): Promise<Buffer>;
+  /** Rejects when `data` cannot be decrypted. */
+  decrypt(data: Buffer): Promise<string>;
+};
+
+/** A token store whose file is read once, at start, and written in the background. */
+export type EncryptedFileTokenStore = TokenStore & {
+  /** Read and decrypt the saved token; call once before the first `get`. */
+  load(): Promise<void>;
+  /** Resolves once every change made so far is on disk; rejects if the last write failed. */
+  saved(): Promise<void>;
+};
+
+/**
+ * The Electron app's token store: the token encrypted with `cipher` in `file`, under the app-data folder. The cipher
+ * is asynchronous (safeStorage's synchronous API is deprecated) while `TokenStore` is not, so the token is decrypted
+ * once by `load`, and `set` and `clear` take effect in memory at once and reach the file in order, in the background.
+ * A file it cannot decrypt (written by another Windows user, say) counts as no token.
+ */
+export function createEncryptedFileTokenStore({ file, cipher }: { file: string; cipher: TokenCipher }): EncryptedFileTokenStore {
+  let current: { token: string | undefined } | undefined;
+  let writes: Promise<void> = Promise.resolve();
+  const write = (change: () => Promise<void>) => {
+    writes = writes.catch(() => undefined).then(change);
+    writes.catch((error: unknown) => console.error("Could not save the Claude token", error));
+  };
+  return {
+    async load() {
+      let token: string | undefined;
+      try {
+        token = (await cipher.decrypt(await fs.promises.readFile(file))).trim() || undefined;
+      } catch {
+        // No file yet, or one this user cannot decrypt.
+        token = undefined;
+      }
+      current = { token };
+    },
+    saved: () => writes,
+    get() {
+      if (!current) throw new Error("The token store has not been loaded yet.");
+      return current.token;
+    },
+    set(token) {
+      const value = cleanToken(token);
+      current = { token: value };
+      write(async () => {
+        const sealed = await cipher.encrypt(value);
+        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        await fs.promises.writeFile(file, sealed, { mode: 0o600 });
+      });
+    },
+    clear() {
+      current = { token: undefined };
+      write(() => fs.promises.rm(file, { force: true }));
     },
   };
 }
