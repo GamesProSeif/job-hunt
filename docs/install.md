@@ -1,0 +1,53 @@
+# Installing Job Hunt
+
+Job Hunt runs on Windows 10 and 11 (64-bit). It uses your own Claude subscription through your own Claude Code, so you need a Claude plan that includes Claude Code.
+
+## 1. Download the installer
+
+Open the [latest release](https://github.com/GamesProSeif/job-hunt/releases/latest) and download `Job-Hunt-Setup-<version>.exe` from its **Assets**.
+
+## 2. Get past SmartScreen
+
+The installer is not code-signed, so the first time you run it Windows shows **Windows protected your PC**.
+
+1. Click **More info**.
+
+   ![SmartScreen's "Windows protected your PC" with the More info link](images/install/smartscreen-more-info.png)
+
+2. Check that the publisher reads **Unknown publisher** and the app is `Job-Hunt-Setup-<version>.exe`, then click **Run anyway**.
+
+   ![SmartScreen after More info, showing the app name and the Run anyway button](images/install/smartscreen-run-anyway.png)
+
+Then follow the installer: it installs for your Windows user only, and you can choose the folder.
+
+## 3. Install Claude Code
+
+Job Hunt runs its agents with your Claude Code. Open **PowerShell** (Start → type `PowerShell`) and run:
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+When it finishes, close PowerShell and open a new one, so it finds the `claude` command.
+
+The app checks your Claude Code on its first screen and before every agent run. If it is missing or too old, the app says so and shows the command to run.
+
+## 4. Create your Claude token
+
+In the new PowerShell, run:
+
+```powershell
+claude setup-token
+```
+
+Sign in to your Claude account in the browser window it opens. When you're back in PowerShell, it prints a long-lived token for your Claude subscription. This isn't an API key, and it doesn't use API credits. Copy it and paste it into the **Claude** step of the app's setup, then press **Test**.
+
+The app keeps the token on this computer, encrypted for your Windows user, and only sends it to Claude. Treat it like a password: anyone who has it can use your subscription.
+
+### Revoking the token
+
+**Remove** on the Claude step (or in Settings → Setup → Claude) only makes this computer forget the token. To stop the token working everywhere, revoke it in your Claude account settings at [claude.ai](https://claude.ai). Then create a new one with `claude setup-token` if you still want to use the app.
+
+## Updates
+
+The app checks for a new version each time it starts and downloads it in the background. When the download finishes, it asks whether to restart now. If you choose **Later**, the update installs the next time you quit. Your data stays where it is, in `%APPDATA%\Job Hunt\data`.

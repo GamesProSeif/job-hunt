@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, safeStorage, session, shell } from "electron";
+import { autoUpdater } from "electron-updater";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { appPaths } from "../src/platform/paths";
 import { setPlatformServices } from "../src/platform/services";
 import { createElectronServices } from "./browser-services";
 import { startNextServer, type RunningServer } from "./next-server";
+import { startAutoUpdate } from "./updater";
 
 /**
  * The Windows app (ADR-0001): the Next.js standalone server runs here in the main process, on 127.0.0.1 and a random
@@ -89,7 +91,7 @@ function lockNavigation(window: BrowserWindow, origin: string): void {
   });
 }
 
-async function openWindow(server: RunningServer, secret: string): Promise<void> {
+async function openWindow(server: RunningServer, secret: string): Promise<BrowserWindow> {
   await session.defaultSession.cookies.set({ url: server.origin, name: LAUNCH_COOKIE, value: secret, httpOnly: true, sameSite: "strict" });
   const window = new BrowserWindow({
     width: 1360,
@@ -104,6 +106,32 @@ async function openWindow(server: RunningServer, secret: string): Promise<void> 
   // Not awaited as part of start-up: a first load cut short (a redirect, a click before it finished) rejects with
   // ERR_ABORTED, which is no reason to quit.
   window.loadURL(server.origin).catch((error: unknown) => console.warn("The first page load did not finish", error));
+  return window;
+}
+
+/** Updates come from GitHub Releases (electron-updater, configured by electron-builder.yml's publish); only the
+ * installed app updates, not `yarn electron` on a staged folder. */
+function keepUpdated(window: BrowserWindow): void {
+  if (!app.isPackaged) return;
+  // Its errors also come as "error" events, which startAutoUpdate logs: logging them here too would double them.
+  autoUpdater.logger = { info: (message) => logInfo(String(message)), warn: (message) => console.warn(message), error: () => {}, debug: () => {} };
+  void startAutoUpdate({
+    updater: autoUpdater,
+    log: { info: (message) => logInfo(message), warn: (message, error) => console.warn(message, error) },
+    askToRestart: async (version) => {
+      const options = {
+        type: "info" as const,
+        title: "Update ready",
+        message: `Job Hunt ${version} is ready to install.`,
+        detail: "Restart now to install it, or it installs the next time you quit.",
+        buttons: ["Restart now", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+      };
+      const { response } = window.isDestroyed() ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+      return response === 0;
+    },
+  });
 }
 
 async function start(): Promise<void> {
@@ -116,7 +144,7 @@ async function start(): Promise<void> {
   logInfo(`Server listening on ${server.origin}`);
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", () => void server.close());
-  await openWindow(server, secret);
+  keepUpdated(await openWindow(server, secret));
 }
 
 if (!app.requestSingleInstanceLock()) {

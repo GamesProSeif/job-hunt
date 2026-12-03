@@ -73,7 +73,19 @@ yarn electron:check   # compare Electron's PDFs and posting reading with the Pla
 - **Not shipped**: Playwright, the Agent SDK's bundled Claude Code (users run their own, ADR-0002) and any `.env` file. Staging fails if one is left.
 - On Windows, `yarn install` fails building better-sqlite3 from source unless Visual Studio has the C++ toolset (yarn 1 runs `node-gyp` whenever a package has a `binding.gyp`, even with a prebuild). Without it, run `yarn install --ignore-scripts`, then `npx playwright install chromium` and `node node_modules/electron/install.js`.
 
-The installer is not code-signed, so Windows SmartScreen warns on first run.
+The installer is not code-signed, so Windows SmartScreen warns on first run. [docs/install.md](docs/install.md) is the guide for users: downloading, SmartScreen, Claude Code and the token.
+
+### Releases and updates
+
+Pushing a tag `v<version>` runs `.github/workflows/release.yml` on `windows-latest`:
+
+1. `yarn release:check` (`scripts/check-release.mts`) fails unless the tag is `v` plus `package.json`'s version and its commit is on `main`.
+2. It runs the typecheck and the tests, then `yarn dist`.
+3. It publishes a GitHub release with GitHub's generated notes, holding the installer, its `.blockmap` and `latest.yml`.
+
+To release, bump `version` in `package.json` on `main`, then `git tag v<version> && git push origin v<version>`. The workflow needs **Settings → Actions → General → Workflow permissions** to allow read and write (it declares `contents: write`).
+
+Installed apps update themselves from these releases with `electron-updater` (`electron/updater.ts`). They check at every start and download in the background, then offer to restart; otherwise the update installs on quit. The repo comes from `publish` in `electron-builder.yml`, which electron-builder writes into the app as `app-update.yml`. A check that fails (offline, or no release yet) is only logged. Only the installed app updates: `yarn electron` on a staged folder doesn't. `yarn dist` never publishes (`--publish never`).
 
 ## Data
 

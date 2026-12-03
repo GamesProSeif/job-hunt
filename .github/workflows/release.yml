@@ -1,0 +1,56 @@
+# Pushing a tag v<version> releases the Windows installer: it checks the tag (it matches package.json's version and
+# its commit is on main), runs the typecheck and tests, builds with `yarn dist` and publishes a GitHub release with
+# the installer, its blockmap and latest.yml, which installed apps update from (electron/updater.ts).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The whole history and every branch, so the check can tell whether the tag's commit is on main.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Install
+        run: yarn install --frozen-lockfile
+
+      - name: Check the tag
+        run: yarn -s release:check "${{ github.ref_name }}"
+
+      - name: Typecheck
+        run: yarn -s typecheck
+
+      - name: Test
+        run: yarn -s test
+
+      - name: Build the installer
+        run: yarn dist
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # gh uploads the files to a draft and publishes it once they are all up, so an app never sees a release
+        # without its latest.yml.
+        run: |
+          version="${TAG#v}"
+          cd dist/installer
+          gh release create "$TAG" --verify-tag --generate-notes --title "Job Hunt $version" \
+            "Job-Hunt-Setup-$version.exe" "Job-Hunt-Setup-$version.exe.blockmap" latest.yml

@@ -1,4 +1,5 @@
-# The Windows installer, built by `yarn dist` from what scripts/stage-electron.mts staged in dist/stage.
+# The Windows installer, built by `yarn dist` from what scripts/stage-electron.mts staged in dist/stage, and released by
+# .github/workflows/release.yml.
 appId: com.jobhunt.app
 productName: Job Hunt
 directories:
@@ -34,3 +35,11 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
   artifactName: "Job-Hunt-Setup-${version}.${ext}"
+# Where installed apps look for updates (electron-updater, electron/updater.ts): this repo's GitHub Releases. Builds
+# write it into the app as app-update.yml, beside latest.yml in dist/installer. electron-builder never publishes itself
+# (`--publish never`): the release workflow uploads the installer, its blockmap and latest.yml with GitHub's generated
+# notes.
+publish:
+  provider: github
+  owner: GamesProSeif
+  repo: job-hunt
