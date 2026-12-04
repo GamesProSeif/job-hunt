@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { openDb } from "@/db/client";
+import { openDb, sqliteOf, type Db } from "@/db/client";
 import { setMasterProfile } from "@/cv/master-profile";
 import { sampleCv } from "@/cv/test-fixtures";
 import {
@@ -72,7 +72,20 @@ describe("setup state", () => {
 
 describe("the setup finished migration", () => {
   let dir: string;
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let opened: Db[] = [];
+  afterEach(() => {
+    // Close every database first: Windows will not delete a file that is still open.
+    for (const db of opened) sqliteOf(db).close();
+    opened = [];
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** `openDb`, closed again after the test. */
+  function open(file: string): Db {
+    const db = openDb(file);
+    opened.push(db);
+    return db;
+  }
 
   /** A database as the app left it before the setup wizard (migrated up to the one before `setup_finished`). */
   function databaseBeforeSetup(): { file: string; sqlite: Database.Database } {
@@ -95,13 +108,13 @@ describe("the setup finished migration", () => {
     sqlite.exec(`INSERT INTO master_profile (id, cv) VALUES (1, '${JSON.stringify(sampleCv).replace(/'/g, "''")}')`);
     sqlite.close();
 
-    expect(isSetupFinished(openDb(file))).toBe(true);
+    expect(isSetupFinished(open(file))).toBe(true);
   });
 
   it("leaves an install with no master profile unfinished", () => {
     const { file, sqlite } = databaseBeforeSetup();
     sqlite.close();
 
-    expect(isSetupFinished(openDb(file))).toBe(false);
+    expect(isSetupFinished(open(file))).toBe(false);
   });
 });

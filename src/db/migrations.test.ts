@@ -9,11 +9,24 @@ import { getSearchPreferences, DEFAULT_SEARCH_PREFERENCES } from "@/leads/prefer
 import { getLatestLeadsRun, listLeads } from "@/leads/runs";
 import { listRunEvents } from "@/runs/events";
 import { getRun } from "@/runs/store";
-import { openDb } from "./client";
+import { openDb, sqliteOf, type Db } from "./client";
 
 const MIGRATIONS = path.join(process.cwd(), "drizzle");
 let dir: string;
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+let opened: Db[] = [];
+afterEach(() => {
+  // Close every database first: Windows will not delete a file that is still open.
+  for (const db of opened) sqliteOf(db).close();
+  opened = [];
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** `openDb`, closed again after the test. */
+function open(file: string): Db {
+  const db = openDb(file);
+  opened.push(db);
+  return db;
+}
 
 /** A database migrated up to (not including) the migration `until`, as an older version of the app left it. */
 function databaseBefore(until: string): string {
@@ -45,7 +58,7 @@ describe("the location targets migration", () => {
     `);
     sqlite.close();
 
-    const db = openDb(file);
+    const db = open(file);
 
     expect(listLeads(db)).toEqual([]);
     expect(getLatestLeadsRun(db)).toBeUndefined();
@@ -64,12 +77,12 @@ describe("the agent runs migration", () => {
         VALUES ('Acme', 'AI Engineer', 'https://acme.example/1', 'Remote', 'remote', 'Remote', 80, 'Fits', 'Wellfound', 'acme.example/1', 'acme|ai engineer', 1, 2);
     `);
 
-  function migratedDatabase(): { db: ReturnType<typeof openDb>; raw: Database.Database } {
+  function migratedDatabase(): { db: Db; raw: Database.Database } {
     const file = databaseBefore("0003_agent_runs");
     const sqlite = new Database(file);
     insertLeadRuns(sqlite);
     sqlite.close();
-    const db = openDb(file);
+    const db = open(file);
     return { db, raw: (db as unknown as { $client: Database.Database }).$client };
   }
 
@@ -116,7 +129,7 @@ describe("the CV version updated-at migration", () => {
     `);
     sqlite.close();
 
-    const db = openDb(file);
+    const db = open(file);
     const raw = (db as unknown as { $client: Database.Database }).$client;
 
     expect(raw.prepare("SELECT id, updated_at FROM cv_versions ORDER BY id").all()).toEqual([

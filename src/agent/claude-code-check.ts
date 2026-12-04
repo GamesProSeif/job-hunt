@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 /**
  * The oldest Claude Code the app accepts: the Agent SDK's pinned `claudeCodeVersion`
@@ -39,12 +39,18 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** The path functions of `platform`, not of the host, so a check for one platform gives the same paths on any machine. */
+function pathsOf(platform: NodeJS.Platform) {
+  return platform === "win32" ? win32 : posix;
+}
+
 /** The first `name` found in PATH's folders (with `.exe` on Windows), if any. */
 export function onPath(name: string, env: Record<string, string | undefined>, platform: NodeJS.Platform): string | undefined {
   const file = platform === "win32" ? `${name}.exe` : name;
-  for (const dir of (env.PATH ?? "").split(platform === "win32" ? ";" : delimiter)) {
+  const paths = pathsOf(platform);
+  for (const dir of (env.PATH ?? "").split(paths.delimiter)) {
     if (!dir) continue;
-    const candidate = platform === "win32" ? win32.join(dir, file) : join(dir, file);
+    const candidate = paths.join(dir, file);
     try {
       if (!statSync(candidate).isFile()) continue;
       if (platform !== "win32") accessSync(candidate, constants.X_OK);
@@ -100,7 +106,7 @@ function missing(platform: NodeJS.Platform): ClaudeCodeCheck {
 export async function checkClaudeCode(lookups: ClaudeCodeLookups = systemLookups()): Promise<ClaudeCodeCheck> {
   const { platform } = lookups;
   const win = platform === "win32";
-  const defaultPath = (win ? win32.join : join)(lookups.homedir, ".local", "bin", win ? "claude.exe" : "claude");
+  const defaultPath = pathsOf(platform).join(lookups.homedir, ".local", "bin", win ? "claude.exe" : "claude");
   const path = lookups.findOnPath() ?? (lookups.fileExists(defaultPath) ? defaultPath : undefined);
   if (!path) return missing(platform);
 

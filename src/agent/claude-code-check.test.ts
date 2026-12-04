@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkClaudeCode, compareVersions, MIN_CLAUDE_CODE_VERSION, onPath, type ClaudeCodeLookups } from "./claude-code-check";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 function lookups(overrides: Partial<ClaudeCodeLookups> = {}): ClaudeCodeLookups {
   return {
@@ -93,12 +93,15 @@ describe("checking Claude Code", () => {
 });
 
 describe("onPath", () => {
+  // It looks at real files, so the PATH is the host's: a Windows folder (C:\...) cannot go in a colon-separated PATH.
   it("finds an executable file in a PATH folder", () => {
+    const platform = process.platform;
     const dir = mkdtempSync(join(tmpdir(), "cc-"));
-    const file = join(dir, "claude");
+    const file = join(dir, platform === "win32" ? "claude.exe" : "claude");
     writeFileSync(file, "#!/bin/sh\n");
     chmodSync(file, 0o755);
-    expect(onPath("claude", { PATH: `/nonexistent:${dir}` }, "linux")).toBe(file);
-    expect(onPath("claude", { PATH: "/nonexistent" }, "linux")).toBeUndefined();
+    const nowhere = join(dir, "nonexistent");
+    expect(onPath("claude", { PATH: [nowhere, dir].join(delimiter) }, platform)).toBe(file);
+    expect(onPath("claude", { PATH: nowhere }, platform)).toBeUndefined();
   });
 });
