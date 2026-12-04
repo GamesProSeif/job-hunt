@@ -32,9 +32,10 @@ fs.cpSync(standalone, serverDir, {
   filter: (source) => {
     const relative = path.relative(standalone, source);
     // .env files hold the developer's secrets; data/ is a developer database; dist/ is an earlier staging, traced in
-    // along with its migrations folder.
+    // along with its migrations folder; src/ is source the tracer follows from code that builds paths at run time
+    // (instrumentation's trace, which outputFileTracingExcludes does not cover): it is compiled into the bundles.
     const top = relative.split(path.sep)[0];
-    return !/^\.env/.test(top) && top !== "data" && top !== "dist";
+    return !/^\.env/.test(top) && top !== "data" && top !== "dist" && top !== "src";
   },
 });
 fs.cpSync(path.join(root, ".next", "static"), path.join(serverDir, ".next", "static"), { recursive: true });
@@ -105,6 +106,7 @@ const leftovers: string[] = [];
 })(serverDir);
 if (leftovers.length) fail(`left in the packaged server:\n${leftovers.join("\n")}`);
 if (fs.readdirSync(serverDir).some((name) => name.startsWith(".env"))) fail("an .env file was staged.");
+if (fs.existsSync(path.join(serverDir, "src"))) fail("source files were staged (src/).");
 
 const electronBinary = createRequire(import.meta.url)("electron") as unknown as string;
 const probe = `const Database = require(${JSON.stringify(sqliteDir)}); const db = new Database(":memory:"); console.log(process.versions.electron + " " + db.prepare("select sqlite_version() as v").get().v);`;
