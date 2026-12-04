@@ -17,7 +17,13 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // The largest upload is Import my data's archive (the whole database, compressed); the setup import's CV file is at
   // most 10 MB (MAX_CV_FILE_BYTES).
-  experimental: { serverActions: { bodySizeLimit: "200mb" } },
+  experimental: {
+    serverActions: { bodySizeLimit: "200mb" },
+    // Keep rendered pages cached in memory only. On disk they would go in .next/server/route-cache, which in the
+    // Windows app is inside the install folder: its long paths stop the updater's installer from removing the old
+    // version (electron/installer.nsh clears what older versions wrote).
+    isrFlushToDisk: false,
+  },
   turbopack: {
     rules: {
       "*.css": {

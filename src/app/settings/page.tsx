@@ -12,6 +12,7 @@ import { SETUP_STEPS, STEP_TITLES, stepHref } from "@/setup/setup-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DataSettings } from "@/components/data-settings";
 import { DiagnosticsSettings } from "@/components/diagnostics-settings";
+import { appVersion } from "@/platform/app-version";
 
 async function CvSettings() {
   await connection();
@@ -103,6 +104,22 @@ function Diagnostics() {
   );
 }
 
+/** The running version, read at request time: the Windows app's own version, or package.json's in development. */
+async function About() {
+  await connection();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>About</CardTitle>
+        <CardDescription>
+          Job Hunt <span className="font-medium text-foreground">{appVersion()}</span>. The Windows app checks for a new version each time it starts and
+          downloads it in the background, then asks to restart; if you choose Later, it installs when you next quit.
+        </CardDescription>
+      </CardHeader>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   return (
     <main className="space-y-6">
@@ -116,6 +133,9 @@ export default function SettingsPage() {
       </Suspense>
       <YourData />
       <Diagnostics />
+      <Suspense fallback={<LoadingBlock />}>
+        <About />
+      </Suspense>
     </main>
   );
 }

@@ -11,6 +11,7 @@ describe("the app's paths", () => {
       databaseFile: path.join(repo, "data", "job-hunt.db"),
       logsDir: path.join(repo, "data", "logs"),
       tmpDir: path.join(repo, "data", "tmp"),
+      agentDir: path.join(repo, "data", "agent"),
       migrationsDir: path.join(repo, "drizzle"),
       fontsDir: path.join(repo, "node_modules", "@fontsource", "carlito", "files"),
     });
@@ -30,6 +31,7 @@ describe("the app's paths", () => {
       databaseFile: path.join(appData, "job-hunt.db"),
       logsDir: path.join(appData, "logs"),
       tmpDir: path.join(appData, "tmp"),
+      agentDir: path.join(appData, "agent"),
       migrationsDir: path.join(resources, "drizzle"),
       fontsDir: path.join(resources, "node_modules", "@fontsource", "carlito", "files"),
     });

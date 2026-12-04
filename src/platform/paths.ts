@@ -7,6 +7,8 @@ export type AppPaths = {
   logsDir: string;
   /** Generated files that are thrown away after use (documents being printed). */
   tmpDir: string;
+  /** The working folder of the Claude Code processes agent runs start: theirs alone, and never the app's install folder. */
+  agentDir: string;
   /** The SQL migrations, shipped with the app. */
   migrationsDir: string;
   /** Carlito's woff2 files, shipped with the app and inlined into every rendered CV and letter. */
@@ -26,6 +28,7 @@ export function appPaths(env: Record<string, string | undefined> = process.env, 
     databaseFile: env.DATABASE_PATH || path.join(dataDir, "job-hunt.db"),
     logsDir: path.join(dataDir, "logs"),
     tmpDir: path.join(dataDir, "tmp"),
+    agentDir: path.join(dataDir, "agent"),
     migrationsDir: path.join(appDir, "drizzle"),
     fontsDir: path.join(appDir, "node_modules", "@fontsource", "carlito", "files"),
   };
