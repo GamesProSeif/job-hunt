@@ -46,7 +46,12 @@ The app keeps the token on this computer, encrypted for your Windows user, and o
 
 ### Revoking the token
 
-**Remove** on the Claude step (or in Settings → Setup → Claude) only makes this computer forget the token. To stop the token working everywhere, revoke it in your Claude account settings at [claude.ai](https://claude.ai). Then create a new one with `claude setup-token` if you still want to use the app.
+**Remove** on the Claude step (or in Settings → Setup → Claude) only makes this computer forget the token. To stop the token working everywhere:
+
+1. Go to [claude.ai](https://claude.ai) and open **Settings**.
+2. Under **Account**, choose **Log out of all sessions**.
+
+This signs you out on every device, not only this app. To use the app again, create a new token with `claude setup-token`.
 
 ## Updates
 

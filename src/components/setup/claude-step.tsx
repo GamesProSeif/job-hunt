@@ -89,7 +89,7 @@ export function ClaudeStep({
         <p className="text-sm text-muted-foreground">
           The app runs its agents on your own Claude subscription through your Claude Code. In a terminal run{" "}
           <code className="rounded bg-muted px-1 py-0.5">claude setup-token</code>, sign in when it asks, and paste the token it prints here. The
-          token is kept on this computer and sent only to Claude. To revoke it, remove its access in your Claude account settings at claude.ai;
+          token is kept on this computer and sent only to Claude. To revoke it, go to Settings → Account at claude.ai and choose Log out of all sessions;
           Remove here only forgets it on this computer.
         </p>
 
