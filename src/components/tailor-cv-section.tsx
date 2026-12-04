@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Loader2Icon, ScissorsIcon } from "lucide-react";
 import { startTailorCvAction } from "@/app/applications/tailor-cv-actions";
 import type { ClaudeCodeError } from "@/agent/claude-code-check";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { RefreshWhileActive } from "@/components/refresh-while-active";
 import { RunProgress, type RunProgressLabels } from "@/components/run-progress";
@@ -65,14 +66,23 @@ export function TailorCvSection({
   result: TailorCvResult | null;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [pending, startTransition] = useTransition();
   const [claudeCodeError, setClaudeCodeError] = useState<ClaudeCodeError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const active = run !== null && (run.status === "queued" || isActiveStatus(run.status));
   const retry = run !== null && isFinalStatus(run.status) && run.status !== "succeeded";
 
-  function start() {
-    if (replaces && !window.confirm(`This replaces the CV version this application uses now, "${replaces.name}" (version ${replaces.id}). It may be the CV you sent. Continue?`)) return;
+  async function start() {
+    if (
+      replaces &&
+      !(await confirm({
+        title: "Replace the CV version?",
+        description: `This replaces the CV version this application uses now, "${replaces.name}" (version ${replaces.id}). It may be the CV you sent.`,
+        confirmLabel: "Tailor a new CV",
+      }))
+    )
+      return;
     setClaudeCodeError(null);
     setMessage(null);
     startTransition(async () => {

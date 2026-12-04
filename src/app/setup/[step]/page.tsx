@@ -8,6 +8,7 @@ import { getDb } from "@/db/client";
 import { toFormValues } from "@/app/leads/preferences-form";
 import { CvEditor } from "@/components/cv-editor";
 import { LoadingBlock } from "@/components/loading-block";
+import { Logo } from "@/components/logo";
 import { ClaudeStep } from "@/components/setup/claude-step";
 import { CvStep } from "@/components/setup/cv-step";
 import { ImportStep } from "@/components/setup/import-step";
@@ -114,7 +115,10 @@ async function SetupStepPage({ params, searchParams }: { params: Promise<{ step:
         ) : (
           <span className="text-sm text-muted-foreground">Welcome</span>
         )}
-        <h1 className="text-2xl font-semibold tracking-tight">{standalone ? STEP_TITLES[step] : `Set up: ${STEP_TITLES[step]}`}</h1>
+        <div className="flex items-center gap-3">
+          <Logo className="size-10" />
+          <h1 className="text-2xl font-semibold tracking-tight">{standalone ? STEP_TITLES[step] : `Set up: ${STEP_TITLES[step]}`}</h1>
+        </div>
         <p className="text-sm text-muted-foreground">
           {standalone ? "" : `Step ${index + 1} of ${SETUP_STEPS.length}. `}
           {DESCRIPTIONS[step]}

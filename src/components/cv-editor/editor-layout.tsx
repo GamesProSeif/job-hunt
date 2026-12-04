@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CvIssue } from "@/cv/schema";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -52,6 +54,8 @@ type EditorLayoutProps = {
 
 /** A full-width editor page: a sticky header bar with a guarded back link, then the form beside its preview, if any. */
 export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading, status, actions, alerts, preview, children }: EditorLayoutProps) {
+  const router = useRouter();
+  const confirm = useConfirm();
   return (
     // A wide layout (see AppShell): the form and the preview sit side by side once the content area, not the
     // viewport, is wide enough, so an open sidebar never squeezes them into overlapping.
@@ -62,7 +66,11 @@ export function EditorLayout({ backHref, backLabel, leaveWarning, dirty, heading
             href={backHref}
             className="text-sm text-muted-foreground hover:underline"
             onNavigate={(event) => {
-              if (dirty && !window.confirm(leaveWarning)) event.preventDefault();
+              if (!dirty) return;
+              event.preventDefault();
+              void confirm({ title: "Leave this page?", description: leaveWarning, confirmLabel: "Leave", destructive: true }).then((leave) => {
+                if (leave) router.push(backHref);
+              });
             }}
           >
             ← {backLabel}

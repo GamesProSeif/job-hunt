@@ -9,6 +9,19 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { PendingQuestion } from "@/runs/questions";
 
+/** The page's sticky top bar (on narrow screens) and the editor bars are under this height. */
+const TOP_BAR_PX = 64;
+
+/**
+ * Once the answers are sent, the questions go away and the page shortens: bring the card the run belongs to (Tailor
+ * CV, the AI ATS check, ...) back into view from its top, or the top of the page when the form is not in a card.
+ */
+function scrollToRun(form: HTMLElement) {
+  const card = form.closest<HTMLElement>('[data-slot="card"]');
+  const top = card ? Math.max(0, card.getBoundingClientRect().top + window.scrollY - TOP_BAR_PX) : 0;
+  window.scrollTo({ top, behavior: "smooth" });
+}
+
 /**
  * The questions a waiting run asked, with one answer box each (suggestions fill the box as chips). Leaving a box blank
  * skips that question. Submitting answers them all at once and the run carries on. Used on `/runs` and inline on the
@@ -21,12 +34,14 @@ export function RunQuestionsForm({ runId, questions }: { runId: number; question
 
   if (questions.length === 0) return null;
 
-  function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    const form = event.currentTarget;
     startTransition(async () => {
       const result = await answerRunAction(runId, answers);
       if (result.status === "error") setError(result.message);
+      else scrollToRun(form);
       announceRunsChanged();
     });
   }

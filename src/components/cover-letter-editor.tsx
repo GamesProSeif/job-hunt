@@ -7,6 +7,7 @@ import { Loader2Icon, SparklesIcon } from "lucide-react";
 import type { ClaudeCodeError } from "@/agent/claude-code-check";
 import { saveCoverLetterAction, type SaveCoverLetterResult } from "@/app/applications/actions";
 import { startCoverLetterAction } from "@/app/applications/cover-letter-actions";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ClaudeCodeErrorAlert } from "@/components/claude-code-error";
 import { RefreshWhileActive } from "@/components/refresh-while-active";
 import { RunProgress, type RunProgressLabels } from "@/components/run-progress";
@@ -54,7 +55,7 @@ const RUN_LABELS: RunProgressLabels = {
   failed: "The cover letter run failed",
 };
 
-const LEAVE_WARNING = "You have unsaved changes to this cover letter. Leave this page anyway?";
+const LEAVE_WARNING = "Your unsaved changes to this cover letter are lost.";
 
 const sameDraft = (a: CoverLetterDraft, b: CoverLetterDraft) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -65,6 +66,7 @@ const sameDraft = (a: CoverLetterDraft, b: CoverLetterDraft) => JSON.stringify(a
  */
 export function CoverLetterEditor({ applicationId, applicationLabel, initial, exists, sender, date, fontCss, blocker, run, events, result: runResult }: Props) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [saved, setSaved] = useState<CoverLetterDraft | null>(exists ? initial : null);
   const [draft, setDraft] = useState(initial);
   // The run whose letter this editor holds (a run that succeeded before the page opened has nothing to load).
@@ -110,11 +112,24 @@ export function CoverLetterEditor({ applicationId, applicationLabel, initial, ex
     setDrafted(null);
   }
 
-  function draftWithClaude() {
-    if (saved !== null && !window.confirm("This replaces the cover letter this application has. Continue?")) return;
+  async function draftWithClaude() {
     // A letter not saved yet only has changes once it differs from the starter.
     const hasChanges = saved === null ? !sameDraft(draft, initial) : dirty;
-    if (hasChanges && !window.confirm("You have unsaved changes to this cover letter. Discard them?")) return;
+    if (
+      (saved !== null || hasChanges) &&
+      !(await confirm({
+        title: saved !== null ? "Replace this cover letter?" : "Discard your changes?",
+        description: [
+          saved !== null && "Claude's draft replaces the cover letter this application has.",
+          hasChanges && "Your unsaved changes to this cover letter are discarded.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        confirmLabel: "Draft with Claude",
+        destructive: true,
+      }))
+    )
+      return;
     setClaudeCodeError(null);
     setStartMessage(null);
     startStarting(async () => {

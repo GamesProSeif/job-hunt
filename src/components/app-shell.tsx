@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sidebar";
 import { RunsBadge } from "@/components/runs-badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -37,16 +38,6 @@ const NAV = [
 ] as const;
 
 /** The product's mark: a CV page with its corner folded, in the one hue. */
-function Mark() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6 shrink-0 text-hue" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-      <path d="M6 3h8l4 4v14H6z" />
-      <path d="M14 3v4h4" />
-      <path d="M9 12h6M9 15.5h6M9 19h3.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -156,7 +147,7 @@ function ThemeSwitch() {
 function Brand() {
   return (
     <Link href="/" className="flex min-w-0 items-center gap-2 rounded-md px-1.5">
-      <Mark />
+      <Logo className="size-7" />
       <span className="truncate text-[15px] font-semibold tracking-tight">Job Hunt</span>
     </Link>
   );

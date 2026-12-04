@@ -44,7 +44,7 @@ type Props = { target: CvEditorTarget; cv: Cv | null; hosted?: HostedInSetup };
 
 type StoredDraft = { draft: CvDraft; base: CvDraft };
 
-const LEAVE_WARNING = "You have unsaved changes. Leave this page anyway? They stay in this browser as a draft until you save or discard them.";
+const LEAVE_WARNING = "Your unsaved changes stay in this browser as a draft until you save or discard them.";
 
 function storageKey(target: CvEditorTarget): string {
   return `cv-editor-draft:${target.kind === "version" ? target.id : "master-profile"}`;

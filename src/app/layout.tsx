@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Instrument_Sans, Instrument_Serif } from "next/font/google";
 import { AppShell } from "@/components/app-shell";
+import { ConfirmDialogProvider } from "@/components/confirm-dialog";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
@@ -19,7 +20,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${sans.variable} ${serif.variable} ${mono.variable} h-full font-sans antialiased`} suppressHydrationWarning>
       <body className="min-h-full bg-background">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <AppShell>{children}</AppShell>
+          <ConfirmDialogProvider>
+            <AppShell>{children}</AppShell>
+          </ConfirmDialogProvider>
         </ThemeProvider>
       </body>
     </html>

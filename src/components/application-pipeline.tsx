@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/confirm-dialog";
 import {
   recordStatusChangeAction,
   removeStatusChangeAction,
@@ -146,12 +147,18 @@ type RemoveStatusChangeProps = { applicationId: number; changeId: number; label:
 /** Removes a status change recorded by mistake, after asking; says why when the removal is refused. */
 export function RemoveStatusChangeButton({ applicationId, changeId, label }: RemoveStatusChangeProps) {
   const [state, formAction, pending] = useActionState(removeStatusChangeAction, { status: "idle" });
+  const confirm = useConfirm();
   return (
     <form
       action={formAction}
       className="contents"
       onSubmit={(event) => {
-        if (!window.confirm(`Remove ${label} from the history?`)) event.preventDefault();
+        // Asks first: the form is sent again, unguarded, once the user confirms.
+        event.preventDefault();
+        const form = event.currentTarget;
+        void confirm({ title: `Remove ${label} from the history?`, confirmLabel: "Remove", destructive: true }).then((confirmed) => {
+          if (confirmed) startTransition(() => formAction(new FormData(form)));
+        });
       }}
     >
       <input type="hidden" name="id" value={applicationId} />

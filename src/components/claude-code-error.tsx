@@ -6,6 +6,7 @@ import { recheckClaudeCodeAction } from "@/app/agent-actions";
 import type { ClaudeCodeError } from "@/agent/claude-code-check";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CopyableCode } from "@/components/copyable-code";
 
 /**
  * Says what is wrong with the user's Claude Code and how to fix it, with a Check again button. When the check passes
@@ -29,6 +30,7 @@ export function ClaudeCodeErrorAlert({ error, onResolved }: { error: ClaudeCodeE
       <AlertTitle>{current.kind === "missing" ? "Claude Code is not installed" : "Claude Code needs updating"}</AlertTitle>
       <AlertDescription className="space-y-2">
         <p>{current.message}</p>
+        <CopyableCode code={current.kind === "missing" ? current.installCommand : "claude update"} className="text-foreground" />
         <Button type="button" size="sm" variant="secondary" onClick={recheck} disabled={pending}>
           {pending && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
           Check again

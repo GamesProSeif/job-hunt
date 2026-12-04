@@ -27,6 +27,8 @@ extraResources:
     filter:
       - "server/**/*"
 win:
+  # The logo (src/components/logo.tsx), rendered at 512 px; electron-builder makes the app's and installer's .ico from it.
+  icon: electron/icon.png
   target:
     - target: nsis
       arch: [x64]

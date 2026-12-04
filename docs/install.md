@@ -6,19 +6,22 @@ Job Hunt runs on Windows 10 and 11 (64-bit). It uses your own Claude subscriptio
 
 Open the [latest release](https://github.com/GamesProSeif/job-hunt/releases/latest) and download `Job-Hunt-Setup-<version>.exe` from its **Assets**.
 
-## 2. Get past SmartScreen
+## 2. Run the installer
 
-The installer is not code-signed, so the first time you run it Windows shows **Windows protected your PC**.
+The installer isn't code-signed, so Windows may show **Windows protected your PC** the first time you run it. If it does:
 
 1. Click **More info**.
+2. Check that the app is `Job-Hunt-Setup-<version>.exe` and the publisher reads **Unknown publisher**, then click **Run anyway**.
 
-   ![SmartScreen's "Windows protected your PC" with the More info link](images/install/smartscreen-more-info.png)
+Then follow the installer:
 
-2. Check that the publisher reads **Unknown publisher** and the app is `Job-Hunt-Setup-<version>.exe`, then click **Run anyway**.
+1. Choose **Only for me**. It installs for your Windows user and needs no administrator rights.
 
-   ![SmartScreen after More info, showing the app name and the Run anyway button](images/install/smartscreen-run-anyway.png)
+   ![The installer's "Choose Installation Options" page with "Only for me" selected](images/install/installer-who.png)
 
-Then follow the installer: it installs for your Windows user only, and you can choose the folder.
+2. Keep the suggested folder, or pick another one with **Browse**, then click **Install**.
+
+   ![The installer's "Choose Install Location" page with the destination folder](images/install/installer-location.png)
 
 ## 3. Install Claude Code
 
